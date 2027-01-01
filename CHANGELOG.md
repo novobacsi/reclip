@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `RECLIP_ALLOWED_HOSTS`: optional list of host names ReClip answers to (loopback always allowed), protecting against DNS rebinding. The README's nginx example now passes the public host name on.
 - `RECLIP_RETENTION_HOURS` (default 24, `0` = keep forever): finished files, kept raw files of failed recordings and leftover files are deleted automatically; history entries stay and show "file removed". Old jobs are also dropped from memory, which previously grew without limit (unless retention is `0`). `/api/file` answers `410 File expired` for such jobs.
 
+### Changed
+- Docker image hardened: the app code is read-only for the (unprivileged) runtime user, the base image is `python:3.12-slim-bookworm`, Flask and gunicorn versions are bounded, and yt-dlp updates go to `/tmp` so the container runs with any user id (`user:` / `--user`, with folders owned by that user) and a read-only root filesystem. The compose file now enables `read_only`, `cap_drop: ALL`, `no-new-privileges` and a process limit. The container stops with a clear message if the downloads or data folder isn't writable.
+
 ### Security
 - Security headers on every response: Content-Security-Policy, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. ReClip can no longer be shown inside an iframe (e.g. a dashboard panel). Request bodies are limited to 2 MiB.
 - Fixed HTML injection in the page from site-supplied data: a crafted thumbnail URL or format ID could run script in ReClip's page. Thumbnails must be http(s) URLs, only valid format IDs are offered, and both are escaped.

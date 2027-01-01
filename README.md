@@ -48,6 +48,8 @@ Or a one-off container:
 docker build -t reclip . && docker run -p 8899:8899 reclip
 ```
 
+The container runs as an unprivileged user (uid 1000) and needs no root, no extra capabilities and no writable root filesystem — the compose file enables all of that hardening (`read_only`, `cap_drop: ALL`, `no-new-privileges`). To run as a different user, set `user: "UID:GID"` in `docker-compose.yml` (or `docker run --user`) and mount folders owned by that user for `/app/downloads` and `/app/data`; the named volumes belong to uid 1000. If a folder isn't writable, the container stops with a message saying so.
+
 The container reports its health to Docker (`docker ps` shows `healthy` once it has started). Monitors such as Uptime Kuma can use `GET /health`: it returns `200` when yt-dlp, ffmpeg and the download and data folders are usable, otherwise `503` with the problems listed.
 
 ## Configuration

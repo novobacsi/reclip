@@ -9,6 +9,19 @@ services:
       - reclip-downloads:/app/downloads
       - reclip-data:/app/data
     restart: unless-stopped
+    # To run as another user, set it here and use bind mounts owned by that
+    # user instead of the named volumes above (those belong to uid 1000):
+    # user: "1001:1001"
+    # Hardening: nothing in the image needs root, extra capabilities or a
+    # writable root filesystem.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m  # yt-dlp update, caches; noexec by default, which is fine
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512  # counts threads too; raise if downloads fail with "Resource temporarily unavailable"
 
 volumes:
   reclip-downloads:

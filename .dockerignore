@@ -2,11 +2,10 @@
 .gitignore
 downloads
 data
-__pycache__
-*.pyc
-*.pyo
+**/__pycache__
+**/*.pyc
+**/*.pyo
 README.md
-LICENSE
 docker-compose.yml
 Dockerfile
 .dockerignore
@@ -14,3 +13,9 @@ Dockerfile
 .env.*
 .vscode
 .idea
+venv
+.claude
+assets
+CLAUDE.md
+CHANGELOG.md
+plan.md

@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
@@ -10,17 +10,24 @@ RUN apt-get update && \
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt gunicorn
+RUN pip install --no-cache-dir -r requirements.txt "gunicorn>=27,<28"
 
+# App code stays owned by root: the app can't modify itself. Only the two
+# data folders are writable, by the default user (uid 1000).
 COPY . .
-
-RUN useradd -m -u 1000 reclip && \
+RUN useradd --uid 1000 --no-create-home --shell /usr/sbin/nologin reclip && \
+    chmod -R go-w /app && \
     mkdir -p /app/downloads /app/data && \
-    chown -R reclip:reclip /app
-USER reclip
+    chown reclip:reclip /app/downloads /app/data
+USER 1000:1000
 
-# Put the reclip user's --user installs first so startup yt-dlp updates take effect.
-ENV PATH=/home/reclip/.local/bin:$PATH
+# The entrypoint installs a fresh yt-dlp module into /tmp/ytdlp on every start
+# (/tmp is writable for any user id, also with a read-only root filesystem).
+# The image's own yt-dlp launcher runs `from yt_dlp import main`, so putting
+# /tmp/ytdlp first on PYTHONPATH makes it use the update; nothing in /tmp has
+# to be executable, so /tmp can stay mounted noexec.
+ENV HOME=/tmp \
+    PYTHONPATH=/tmp/ytdlp
 
 EXPOSE 8899
 
