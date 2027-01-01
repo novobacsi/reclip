@@ -17,6 +17,8 @@ from urllib.parse import urlparse
 from flask import Flask, request, jsonify, send_file, render_template
 
 app = Flask(__name__)
+# Request bodies are small JSON, except a cookies.txt upload (max 1 MiB).
+app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
 DOWNLOAD_DIR = os.path.join(os.path.dirname(__file__), "downloads")
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
@@ -268,6 +270,36 @@ def _cookies_args():
             os.remove(path)
         except OSError:
             pass
+
+
+# Inline script/handlers are used throughout index.html, hence 'unsafe-inline';
+# the rest still limits what injected content could load, embed or contact.
+CSP = "; ".join([
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src https://fonts.gstatic.com",
+    "img-src 'self' data: http: https:",  # video thumbnails come from many CDNs
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+])
+
+
+@app.errorhandler(413)
+def _too_large(e):
+    return jsonify({"error": "Request too large"}), 413
+
+
+@app.after_request
+def _security_headers(resp):
+    resp.headers.setdefault("Content-Security-Policy", CSP)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    return resp
 
 
 @app.before_request
@@ -613,10 +645,16 @@ def get_info():
         best_by_height = {}
         for f in info.get("formats", []):
             height = f.get("height")
-            if height and f.get("vcodec", "none") != "none":
-                tbr = f.get("tbr") or 0
-                if height not in best_by_height or tbr > (best_by_height[height].get("tbr") or 0):
-                    best_by_height[height] = f
+            # These values come from the site and end up in the page: only offer
+            # formats /api/download would accept.
+            if not (isinstance(height, (int, float)) and height > 0
+                    and isinstance(f.get("format_id"), str) and FORMAT_ID_RE.fullmatch(f["format_id"])
+                    and f.get("vcodec", "none") != "none"):
+                continue
+            height = int(height)
+            tbr = f.get("tbr") or 0
+            if height not in best_by_height or tbr > (best_by_height[height].get("tbr") or 0):
+                best_by_height[height] = f
 
         formats = []
         for height, f in best_by_height.items():
@@ -629,7 +667,7 @@ def get_info():
 
         return jsonify({
             "title": info.get("title", ""),
-            "thumbnail": info.get("thumbnail", ""),
+            "thumbnail": _validate_url(info.get("thumbnail")) or "",
             "duration": info.get("duration"),
             "uploader": info.get("uploader", ""),
             "formats": formats,

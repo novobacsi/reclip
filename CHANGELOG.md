@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `RECLIP_ALLOWED_HOSTS`: optional list of host names ReClip answers to (loopback always allowed), protecting against DNS rebinding. The README's nginx example now passes the public host name on.
 - `RECLIP_RETENTION_HOURS` (default 24, `0` = keep forever): finished files, kept raw files of failed recordings and leftover files are deleted automatically; history entries stay and show "file removed". Old jobs are also dropped from memory, which previously grew without limit (unless retention is `0`). `/api/file` answers `410 File expired` for such jobs.
 
+### Security
+- Security headers on every response: Content-Security-Policy, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. ReClip can no longer be shown inside an iframe (e.g. a dashboard panel). Request bodies are limited to 2 MiB.
+- Fixed HTML injection in the page from site-supplied data: a crafted thumbnail URL or format ID could run script in ReClip's page. Thumbnails must be http(s) URLs, only valid format IDs are offered, and both are escaped.
+
 ## [1.6.0] - 2027-01-01
 ### Added
 - `RECLIP_TIMEOUT` sets the per-download time limit in seconds (default 300, `0` = no limit).

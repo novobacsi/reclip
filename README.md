@@ -112,6 +112,8 @@ labels:
   - traefik.http.services.reclip.loadbalancer.server.port=8899
 ```
 
+ReClip sends its own security headers (including `X-Frame-Options: DENY`, so it can't be embedded in an iframe); don't add conflicting ones at the proxy.
+
 If you set `RECLIP_ALLOWED_HOSTS`, list the public name the browser uses (e.g. `example.com`): Caddy and Traefik pass it on by default, and the nginx example above does so with `proxy_set_header Host $host`.
 
 Opening the sub-path without the trailing slash (`/reclip`) ends up at `/reclip/`: nginx and Caddy redirect it themselves, and otherwise the page redirects itself.
