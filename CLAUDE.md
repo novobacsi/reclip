@@ -16,6 +16,7 @@ python3 app.py                    # run directly (assumes deps + yt-dlp + ffmpeg
 
 - `PORT` (default 8899) and `HOST` (default 127.0.0.1) are read from the environment. `reclip.sh` and Docker bind appropriately; note the raw `app.py` default host is loopback-only.
 - `RECLIP_MAX_DOWNLOADS` (default 4) caps concurrent non-live downloads server-wide, across all users; extra jobs wait FIFO in the `queued` status. Live recordings are exempt.
+- `RECLIP_TIMEOUT` (default 300) is the per-download time limit in seconds; `0` disables it. Live recordings never time out.
 - Set `RECLIP_NO_UPDATE=1` to skip the automatic `yt-dlp` upgrade that both `reclip.sh` and `docker-entrypoint.sh` run on startup.
 
 There is **no test suite, no linter, and no build tooling**. `yt-dlp` and `ffmpeg` are external CLI programs invoked via `subprocess`, not Python-library dependencies — they must be on `PATH`. `ffmpeg` is also called directly to finalize stopped live recordings.
@@ -41,7 +42,7 @@ Key design points to preserve when editing:
 - **`parse_ytdlp_json`** exists because some extractors emit multiple JSON objects even with `--no-playlist`; a plain `json.loads` on the full stdout raises "Extra data". Use it (return first line) rather than `json.loads(result.stdout)` when parsing `-j` output. Note `/api/playlist` uses `-J` (single JSON doc) and can parse directly.
 - **Format selection** in `_run_download`: audio → `-x --audio-format mp3`; live with a height → `-f "bv*[height<=H]+ba/b[height<=H]/bv*+ba/b"` (live format IDs differ between the HLS and `--live-from-start` DASH manifests, so select by height, not `format_id`); a chosen resolution → `-f <format_id>+bestaudio/best --merge-output-format mp4`; default → `bestvideo+bestaudio/best`.
 - **Filename sanitizing**: the client-supplied `title` (editable in the UI before download) is stripped of `\/:*?"<>|`, truncated to 100 chars, and used only as the HTTP download name — the on-disk name stays `<job_id>.<ext>`.
-- **Timeouts**: non-live downloads are killed after 300s by a `threading.Timer` (their files are removed); live recordings have no timeout. info/playlist calls time out at 60s; the live-salvage ffmpeg remux at 600s.
+- **Timeouts**: non-live downloads are killed after `RECLIP_TIMEOUT` seconds (default 300, `0` = never) by a `threading.Timer` (their files are removed); live recordings have no timeout. info/playlist calls time out at 60s; the live-salvage ffmpeg remux at 600s.
 
 ### Live recordings
 

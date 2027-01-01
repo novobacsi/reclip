@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- `RECLIP_TIMEOUT` sets the per-download time limit in seconds (default 300, `0` = no limit).
+
+### Changed
+- A download that hits the time limit now says so, including the limit, instead of "Request timed out — try again".
 
 ## [1.5.2] - 2027-01-01
 ### Fixed

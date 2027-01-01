@@ -54,6 +54,7 @@ Set these environment variables before starting ReClip:
 |---|---|---|
 | `PORT` | `8899` | Port to listen on. |
 | `HOST` | `127.0.0.1` | Address to bind when running `app.py` / `reclip.sh`. Set to `0.0.0.0` to reach ReClip from other devices on your network. Docker always binds `0.0.0.0`. |
+| `RECLIP_TIMEOUT` | `300` | Time limit per download, in seconds. `0` means no limit (a stuck download then holds its slot until restart). Live recordings have no limit. |
 | `RECLIP_MAX_DOWNLOADS` | `4` | Maximum concurrent downloads across all users. Extra downloads wait in line. Live recordings don't count. |
 | `RECLIP_NO_UPDATE` | unset | Set to `1` to skip the automatic yt-dlp update on startup. |
 

@@ -21,6 +21,8 @@ jobs = {}
 # Extra jobs wait in FIFO order in the "queued" state. Live recordings are
 # exempt: they can't wait (the stream moves on) and may run for hours.
 MAX_DOWNLOADS = max(1, int(os.environ.get("RECLIP_MAX_DOWNLOADS", "4")))
+# Per-download time limit in seconds; 0 disables it. Live recordings never time out.
+DOWNLOAD_TIMEOUT = max(0, int(os.environ.get("RECLIP_TIMEOUT", "300")))
 _slots = threading.Condition()
 _active = set()    # job_ids currently holding a slot
 _waiting = []      # job_ids queued for a slot, oldest first
@@ -242,7 +244,7 @@ def _run_download(job_id, url, format_choice, format_id, live=False, from_start=
 
     # Live recordings run until the stream ends or the user stops them,
     # so they get no timeout.
-    timer = None if live else threading.Timer(300, _kill)
+    timer = None if live or not DOWNLOAD_TIMEOUT else threading.Timer(DOWNLOAD_TIMEOUT, _kill)
     if timer:
         timer.start()
     try:
@@ -266,7 +268,7 @@ def _run_download(job_id, url, format_choice, format_id, live=False, from_start=
     if timed_out["flag"]:
         _remove_job_files(job_id)
         job["status"] = "error"
-        job["error"] = "Download timed out (5 min limit)"
+        job["error"] = f"Download timed out ({DOWNLOAD_TIMEOUT}s limit)"
         return
 
     salvaged = None
