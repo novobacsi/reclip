@@ -17,6 +17,18 @@ os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 jobs = {}
 
+
+def _read_version():
+    """Version from the VERSION file next to app.py, or "0.0.0-dev" if it's missing."""
+    try:
+        with open(os.path.join(os.path.dirname(__file__), "VERSION")) as f:
+            return f.read().strip() or "0.0.0-dev"
+    except OSError:
+        return "0.0.0-dev"
+
+
+APP_VERSION = _read_version()
+
 # Server-wide cap on concurrent (non-live) downloads, shared by all users.
 # Extra jobs wait in FIFO order in the "queued" state. Live recordings are
 # exempt: they can't wait (the stream moves on) and may run for hours.
@@ -381,7 +393,7 @@ def _run_download(job_id, url, format_choice, format_id, live=False, from_start=
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", version=APP_VERSION)
 
 
 @app.route("/api/info", methods=["POST"])

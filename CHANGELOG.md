@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `RECLIP_TIMEOUT` sets the per-download time limit in seconds (default 300, `0` = no limit).
 - `RECLIP_MAX_LIVE_DURATION` limits live recordings (default 8 hours, `0` = no limit); at the limit the recording is stopped and saved like a manual Stop, and the card notes it.
+- The running version is shown in the page footer, linking to this changelog (read from the new `VERSION` file).
 
 ### Changed
 - A download that hits the time limit now says so, including the limit, instead of "Request timed out — try again".

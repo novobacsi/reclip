@@ -447,6 +447,12 @@
       text-transform: uppercase;
       line-height: 1.8;
     }
+    .footer-version {
+      color: inherit;
+      text-decoration: none;
+      text-transform: none;
+    }
+    .footer-version:hover { color: var(--fg); text-decoration: underline; }
 
     /* Mobile */
     @media (max-width: 500px) {
@@ -489,7 +495,8 @@
     <div class="footer">
       YouTube &middot; TikTok &middot; Instagram &middot; Twitter/X &middot; Reddit &middot; Facebook<br>
       Vimeo &middot; Twitch &middot; Dailymotion &middot; SoundCloud &middot; Loom &middot; Streamable<br>
-      Pinterest &middot; Tumblr &middot; Threads &middot; LinkedIn &middot; 1000+ more
+      Pinterest &middot; Tumblr &middot; Threads &middot; LinkedIn &middot; 1000+ more<br>
+      <a class="footer-version" href="https://github.com/novobacsi/reclip/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" title="What's new">v{{ version }}</a>
     </div>
   </div>
 

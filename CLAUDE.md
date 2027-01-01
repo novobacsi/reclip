@@ -36,7 +36,7 @@ Request flow, all driven by the frontend calling JSON endpoints in `app.py`:
 
 Key design points to preserve when editing:
 
-- **`jobs` is an in-process dict** (`app.py:16`), and the download slots (`_slots` condition, `_active`, `_waiting`) are in-process too. Job state does not survive a restart and is not shared across workers — this is why the Docker `gunicorn` command runs `-w 1 --threads 4`. Adding workers would break status polling and the download cap. There is no cleanup/eviction, so the dict grows unbounded over a long-lived process.
+- **`jobs` is an in-process dict**, and the download slots (`_slots` condition, `_active`, `_waiting`) are in-process too. Job state does not survive a restart and is not shared across workers — this is why the Docker `gunicorn` command runs `-w 1 --threads 4`. Adding workers would break status polling and the download cap. There is no cleanup/eviction, so the dict grows unbounded over a long-lived process.
 - **`run_download` vs `_run_download`**: `run_download` acquires a slot (blocking in FIFO order), flips the status to `downloading`, calls `_run_download`, and releases the slot in `finally`. Live jobs skip the slot entirely. Put download logic in `_run_download`.
 - **yt-dlp runs via `Popen`**, not `subprocess.run`, with `--newline --progress-template "download:PROGRESS|pct|speed|eta"`. stdout+stderr are read line by line: `PROGRESS|` lines update the job's progress fields; other lines go into a 30-line `tail` used for errors (`_error_line` prefers the last `ERROR:` line) and logged to stderr on failure (`_log_failure`). The running process is stored in `job["proc"]` so `/api/stop` can signal it.
 - **Downloads write to `./downloads/`** using `<job_id>.%(ext)s` as the output template. After yt-dlp finishes, `_run_download` picks the final file (prefers exactly `<job_id>.mp4`/`.mp3`), deletes the other artifacts for that job, and records the real path in `job["file"]`. A non-zero yt-dlp exit is treated as success if the final file exists; a failed non-live download removes its files.
@@ -53,6 +53,10 @@ Key design points to preserve when editing:
 ### Frontend queueing
 
 There are two independent limits: the server cap (`RECLIP_MAX_DOWNLOADS`) and a per-browser-tab cap, `MAX_CONCURRENT = 2` in index.html (`enqueueDownload` / `pumpQueue`). Every download, including "Download All", goes through the client queue; live recordings bypass both. A card waiting on the server shows "Server busy · waiting for a slot (#N in line)". During polling, the progress text and bar are updated in place rather than re-rendering the card, so the spinner doesn't restart every tick.
+
+## Versioning
+
+Releases follow [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and semver git tags (`vX.Y.Z`). The `VERSION` file holds the current release and is read once at startup (`APP_VERSION`, shown in the page footer); the release commit bumps it, moves `CHANGELOG.md`'s `[Unreleased]` section to the new version, and gets the tag.
 
 ## yt-dlp coupling
 
