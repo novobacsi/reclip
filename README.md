@@ -63,6 +63,7 @@ Set these environment variables before starting ReClip:
 | `RECLIP_MAX_DOWNLOADS` | `4` | Maximum concurrent downloads across all users. Extra downloads wait in line. Live recordings don't count. |
 | `RECLIP_RETENTION_HOURS` | `24` | How long finished files are kept on the server, in hours. `0` keeps them forever. History entries stay and show "file removed". |
 | `RECLIP_DATA_DIR` | `./data` | Where the download history database is kept. Docker Compose stores it in the `reclip-data` volume. |
+| `RECLIP_ALLOWED_HOSTS` | unset | Comma-separated host names ReClip may be reached by, e.g. `reclip.example.com,192.168.1.10`. Other `Host` headers get `400`, which protects against DNS rebinding (a malicious website using your browser to reach ReClip on your network). Ports are ignored; write IPv6 addresses as `[fd00::5]`. `localhost`, `127.0.0.1` and `[::1]` always work. Unset allows any host. Behind a reverse proxy, list the public name (see below). |
 | `RECLIP_NO_UPDATE` | unset | Set to `1` to skip the automatic yt-dlp update on startup. |
 
 ## Reverse proxy
@@ -74,6 +75,7 @@ ReClip works at the root of a domain (`reclip.example.com`) or under a sub-path 
 ```nginx
 location /reclip/ {
     proxy_pass http://127.0.0.1:8899/;   # trailing slash strips /reclip
+    proxy_set_header Host $host;         # pass the public name (for RECLIP_ALLOWED_HOSTS)
     proxy_read_timeout 120s;             # fetching video info can take up to 60 s
     proxy_buffering off;                 # stream large files straight to the browser
     client_max_body_size 2m;             # room for uploading a cookies.txt (max 1 MiB)
@@ -109,6 +111,8 @@ labels:
   - traefik.http.middlewares.reclip-strip.stripprefix.prefixes=/reclip
   - traefik.http.services.reclip.loadbalancer.server.port=8899
 ```
+
+If you set `RECLIP_ALLOWED_HOSTS`, list the public name the browser uses (e.g. `example.com`): Caddy and Traefik pass it on by default, and the nginx example above does so with `proxy_set_header Host $host`.
 
 Opening the sub-path without the trailing slash (`/reclip`) ends up at `/reclip/`: nginx and Caddy redirect it themselves, and otherwise the page redirects itself.
 

@@ -103,6 +103,24 @@ RETENTION_HOURS = float(os.environ.get("RECLIP_RETENTION_HOURS", "24"))
 if not math.isfinite(RETENTION_HOURS) or RETENTION_HOURS < 0:
     RETENTION_HOURS = 0.0
 CLEANUP_INTERVAL = 600  # seconds between cleanup passes
+
+
+def _host_name(host):
+    """Host without port or trailing dot: "Example.com.:8899" -> "example.com", "[::1]:80" -> "[::1]"."""
+    host = host.strip().lower()
+    if host.startswith("["):
+        return host[:host.find("]") + 1]
+    if host.count(":") >= 2:  # a bare IPv6 address (allowlist entries only)
+        return f"[{host}]"
+    return host.split(":", 1)[0].rstrip(".")
+
+
+# Optional Host allowlist against DNS rebinding: a malicious site that rebinds
+# its name to this server's address still sends its own name as Host.
+# Loopback names are always allowed (Docker's health check uses them).
+ALLOWED_HOSTS = {_host_name(h) for h in os.environ.get("RECLIP_ALLOWED_HOSTS", "").split(",")
+                 if h.strip()}
+ALLOWED_HOSTS |= {"localhost", "127.0.0.1", "[::1]"} if ALLOWED_HOSTS else set()
 ORPHAN_AGE = 3600       # files with no history entry are removed once this old
 _slots = threading.Condition()
 _active = set()    # job_ids currently holding a slot
@@ -250,6 +268,12 @@ def _cookies_args():
             os.remove(path)
         except OSError:
             pass
+
+
+@app.before_request
+def _check_host():
+    if ALLOWED_HOSTS and _host_name(request.host) not in ALLOWED_HOSTS:
+        return jsonify({"error": "Host not allowed"}), 400
 
 
 def _request_data():
