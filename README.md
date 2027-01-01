@@ -19,6 +19,7 @@ Fork of [averygan/reclip](https://github.com/averygan/reclip) with download prog
 - Editable filename before downloading
 - Live progress: percentage, speed, ETA and a progress bar
 - Live stream recording — record from now or from the start of the stream, stop whenever you like
+- Download history that survives restarts, with Save and Delete for past downloads
 - Download queue: a server-wide limit on concurrent downloads, with your place in line and a load indicator
 - yt-dlp updates itself on startup, so broken site extractors get fixed automatically
 - Clean, responsive UI — no frameworks, no build step
@@ -34,7 +35,7 @@ cd reclip
 
 Open **http://localhost:8899**.
 
-Or with Docker Compose (downloads are kept in a named volume):
+Or with Docker Compose (downloads and history are kept in named volumes):
 
 ```bash
 docker compose up --build -d
@@ -46,7 +47,7 @@ Or a one-off container:
 docker build -t reclip . && docker run -p 8899:8899 reclip
 ```
 
-The container reports its health to Docker (`docker ps` shows `healthy` once it has started). Monitors such as Uptime Kuma can use `GET /health`: it returns `200` when yt-dlp, ffmpeg and the download folder are usable, otherwise `503` with the problems listed.
+The container reports its health to Docker (`docker ps` shows `healthy` once it has started). Monitors such as Uptime Kuma can use `GET /health`: it returns `200` when yt-dlp, ffmpeg and the download and data folders are usable, otherwise `503` with the problems listed.
 
 ## Configuration
 
@@ -59,6 +60,7 @@ Set these environment variables before starting ReClip:
 | `RECLIP_TIMEOUT` | `300` | Time limit per download, in seconds. `0` means no limit (a stuck download then holds its slot until restart). Live recordings have no limit. |
 | `RECLIP_MAX_LIVE_DURATION` | `28800` | Maximum length of a live recording, in seconds (default 8 hours). The recording is stopped and saved when it's reached. `0` means no limit. |
 | `RECLIP_MAX_DOWNLOADS` | `4` | Maximum concurrent downloads across all users. Extra downloads wait in line. Live recordings don't count. |
+| `RECLIP_DATA_DIR` | `./data` | Where the download history database is kept. Docker Compose stores it in the `reclip-data` volume. |
 | `RECLIP_NO_UPDATE` | unset | Set to `1` to skip the automatic yt-dlp update on startup. |
 
 ## Reverse proxy
@@ -128,6 +130,10 @@ Paste the URL of a stream that is live right now (a channel's `/live` URL works 
 While recording, the card shows the elapsed time and size. Click **Stop** to finish — ReClip finalizes the recording into a playable file and saves it. Recordings are stopped and saved automatically after 8 hours (see `RECLIP_MAX_LIVE_DURATION`) and don't count against the download limit.
 
 ![Recording a live stream](assets/preview-live.png)
+
+### History
+
+The **History** section under the cards lists past downloads — from everyone using this server — with **Save** while the file is still there and **Delete** to remove the entry and its file. It survives restarts: finished files stay downloadable, a download interrupted by a restart shows as failed, and an interrupted live recording is finalized from what was recorded so far.
 
 ## Supported Sites
 

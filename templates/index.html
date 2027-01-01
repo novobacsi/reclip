@@ -413,6 +413,49 @@
       margin-top: 4px;
     }
 
+    /* History */
+    .history { margin-top: 32px; }
+    .history summary {
+      cursor: pointer;
+      font-size: 0.72rem;
+      color: var(--muted);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      list-style: none;
+    }
+    .history summary::-webkit-details-marker { display: none; }
+    .history summary::before { content: '▸ '; }
+    .history[open] summary::before { content: '▾ '; }
+    .history-list { margin-top: 10px; }
+    .history-empty { font-size: 0.72rem; color: var(--muted); padding: 8px 0; }
+    .history-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--card-border);
+      font-size: 0.74rem;
+    }
+    .history-main { flex: 1; min-width: 0; }
+    .history-title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .history-meta { color: var(--muted); font-size: 0.66rem; margin-top: 2px; }
+    .history-meta .error { color: var(--error); }
+    .history-btn {
+      padding: 3px 9px;
+      border: 1.5px solid var(--card-border);
+      border-radius: 6px;
+      background: transparent;
+      color: var(--fg);
+      font-family: 'DM Mono', monospace;
+      font-size: 0.64rem;
+      cursor: pointer;
+    }
+    .history-btn:hover { border-color: var(--fg); }
+
     /* Download all bar */
     .dl-all-bar {
       display: flex;
@@ -501,6 +544,11 @@
     <div class="server-load" id="serverLoad" aria-live="polite"></div>
 
     <div id="cards" class="cards"></div>
+
+    <details class="history" id="history">
+      <summary>History</summary>
+      <div class="history-list" id="historyList"></div>
+    </details>
 
     <div class="footer">
       YouTube &middot; TikTok &middot; Instagram &middot; Twitter/X &middot; Reddit &middot; Facebook<br>
@@ -900,12 +948,14 @@
             c.autoStopped = !!data.auto_stopped;
             renderCard(idx);
             saveCard(idx);
+            refreshHistory();
             resolve();
           } else if (data.status === 'error') {
             clearInterval(iv);
             c.status = 'error';
             c.error = data.error;
             renderCard(idx);
+            refreshHistory();
             resolve();
           } else if (data.status === 'queued') {
             // Waiting for one of the server-wide download slots.
@@ -951,6 +1001,56 @@
       });
     }
 
+    // Past downloads of every user of this server, newest first.
+    async function refreshHistory() {
+      const el = document.getElementById('historyList');
+      try {
+        const res = await fetch('api/history');
+        const { items } = await res.json();
+        if (!items.length) {
+          el.innerHTML = '<div class="history-empty">Nothing downloaded yet.</div>';
+          return;
+        }
+        el.innerHTML = items.map(h => {
+          const when = new Date(h.created_at * 1000).toLocaleString();
+          let meta = `${when} · ${h.live ? 'live · ' : ''}${h.format === 'audio' ? 'MP3' : 'MP4'}`;
+          if (h.status === 'done') {
+            meta += h.size ? ` · ${fmtBytes(h.size)}` : '';
+            if (!h.file_available) meta += ' · file removed';
+          } else if (h.status === 'error') {
+            meta += ` · <span class="error">${esc(friendlyError(h.error || 'Failed'))}</span>`;
+          } else {
+            meta += ' · in progress';
+          }
+          const save = h.status === 'done' && h.file_available
+            ? `<button class="history-btn" onclick="saveHistory(this)" data-id="${escAttr(h.id)}" data-filename="${escAttr(h.filename || '')}">Save</button>` : '';
+          const del = h.status !== 'running'
+            ? `<button class="history-btn" onclick="deleteHistory(this)" data-id="${escAttr(h.id)}" title="Delete the entry and its file">Delete</button>` : '';
+          return `<div class="history-item">
+              <div class="history-main">
+                <div class="history-title" title="${escAttr(h.url)}">${esc(h.filename || h.title || h.url)}</div>
+                <div class="history-meta">${meta}</div>
+              </div>${save}${del}
+            </div>`;
+        }).join('');
+      } catch {
+        el.innerHTML = '<div class="history-empty">Couldn\'t load history.</div>';
+      }
+    }
+
+    function saveHistory(btn) {
+      const a = document.createElement('a');
+      a.href = `api/file/${encodeURIComponent(btn.dataset.id)}`;
+      a.download = btn.dataset.filename || '';
+      a.click();
+    }
+
+    async function deleteHistory(btn) {
+      if (!confirm('Delete this download and its file? This affects everyone using this server.')) return;
+      try { await fetch(`api/history/${encodeURIComponent(btn.dataset.id)}`, { method: 'DELETE' }); } catch {}
+      refreshHistory();
+    }
+
     function saveCard(idx) {
       const c = cardData[idx];
       if (!c.jobId) return;
@@ -981,7 +1081,13 @@
       }
     }
     refreshServerLoad();
+    refreshHistory();
     setInterval(refreshServerLoad, 10000);
+    // History changes with everyone's downloads: refresh it when opened, and
+    // every 10 s while it's open and the tab is visible.
+    const historyEl = document.getElementById('history');
+    historyEl.addEventListener('toggle', () => { if (historyEl.open) refreshHistory(); });
+    setInterval(() => { if (historyEl.open && !document.hidden) refreshHistory(); }, 10000);
     document.addEventListener('visibilitychange', refreshServerLoad);
 
     async function dlAll() {

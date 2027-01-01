@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Added
 - Reverse proxy support, including serving ReClip under a sub-path such as `example.com/reclip/` (all frontend URLs are now relative); README has nginx, Caddy and Traefik examples and explains how to keep ReClip reachable only through the proxy.
+- Download history (SQLite, in `RECLIP_DATA_DIR`, default `./data`; Docker volume `reclip-data`): a History section lists past downloads with Save and Delete; `GET /api/history` and `DELETE /api/history/<id>`.
+- Finished downloads stay downloadable after a restart; downloads interrupted by a restart are marked as failed, and interrupted live recordings are finalized from what was recorded.
 
 ## [1.6.0] - 2027-01-01
 ### Added
