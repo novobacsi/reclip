@@ -306,6 +306,29 @@
     .card-status.done { color: var(--success); }
     .card-status.error { color: var(--error); }
 
+    /* Server-wide download slots */
+    .server-load {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+      font-size: 0.66rem;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+      min-height: 1em;
+    }
+    .slot-dots { display: inline-flex; gap: 3px; }
+    .slot-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      border: 1.5px solid var(--card-border);
+    }
+    .slot-dot.on { background: var(--accent); border-color: var(--accent); }
+    .server-load.full .slot-dot.on { background: var(--error); border-color: var(--error); }
+
     .q-chip {
       padding: 4px 10px;
       border: 1.5px solid var(--card-border);
@@ -434,6 +457,8 @@
       <button class="fetch-btn" id="goBtn" onclick="go()">Fetch</button>
     </div>
 
+    <div class="server-load" id="serverLoad" aria-live="polite"></div>
+
     <div id="cards" class="cards"></div>
 
     <div class="footer">
@@ -512,6 +537,9 @@
 
     // Human-readable "42.3% · 1.23MiB/s · ETA 00:12" from a card's progress fields.
     function dlDetail(c) {
+      if (c.serverQueued) {
+        return c.queuePos ? `Server busy · waiting for a slot (#${c.queuePos} in line)` : 'Server busy · waiting for a slot…';
+      }
       if (!c.speed) return 'Downloading…';
       let s = (c.progress || '').trim();
       s += (s ? ' · ' : '') + c.speed;
@@ -717,6 +745,8 @@
       const c = cardData[idx];
       c.status = 'downloading';
       c.error = null;
+      c.serverQueued = false;
+      c.queuePos = null;
       renderCard(idx);
 
       try {
@@ -766,9 +796,17 @@
             c.error = data.error;
             renderCard(idx);
             resolve();
+          } else if (data.status === 'queued') {
+            // Waiting for one of the server-wide download slots.
+            c.serverQueued = true;
+            c.queuePos = data.queue_position || null;
+            const detailEl = document.getElementById(`dl-detail-${idx}`);
+            if (detailEl) detailEl.textContent = dlDetail(c);
+            else renderCard(idx);
           } else {
             // Still downloading — update the meter in place (no re-render, so
             // the spinner animation doesn't restart each tick).
+            c.serverQueued = false;
             c.progress = data.progress || '';
             c.speed = data.speed || '';
             c.eta = data.eta || '';
@@ -797,6 +835,29 @@
       a.download = c.filename || '';
       a.click();
     }
+
+    // Server-wide slot indicator: "● ● ● ○  3/4 downloading · 2 waiting".
+    // Shared by all users of this server, refreshed every 10 seconds.
+    async function refreshServerLoad() {
+      if (document.hidden) return;
+      const el = document.getElementById('serverLoad');
+      try {
+        const res = await fetch('/api/slots');
+        const d = await res.json();
+        const dots = Array.from({ length: d.max }, (_, i) =>
+          `<span class="slot-dot${i < d.active ? ' on' : ''}"></span>`).join('');
+        let text = `${d.active}/${d.max} downloading`;
+        if (d.queued) text += ` · ${d.queued} waiting`;
+        el.className = 'server-load' + (d.active >= d.max ? ' full' : '');
+        el.title = 'Downloads running on this server, across all users';
+        el.innerHTML = `<span>Server</span><span class="slot-dots">${dots}</span><span>${esc(text)}</span>`;
+      } catch {
+        el.textContent = '';
+      }
+    }
+    refreshServerLoad();
+    setInterval(refreshServerLoad, 10000);
+    document.addEventListener('visibilitychange', refreshServerLoad);
 
     async function dlAll() {
       const btn = document.querySelector('.dl-all-btn');

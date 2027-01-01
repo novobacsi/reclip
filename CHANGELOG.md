@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2027-01-01
+### Added
+- Server-wide cap on concurrent downloads across all users, set with `RECLIP_MAX_DOWNLOADS` (default 4); extra jobs wait in FIFO order.
+- Cards waiting for a server slot show their position in line.
+- `GET /api/slots` endpoint and a server load indicator under the URL box, refreshed every 10 seconds.
+
+### Changed
+- New jobs start in the `queued` status; `/api/status` returns `queue_position` while queued.
+
 ## [1.3.0] - 2027-01-01
 ### Added
 - Client-side download queue: at most 2 downloads run at once per browser tab; the rest show as "Queued…".
@@ -40,7 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial fork of ReClip (upstream commit `1d161d1`).
 
-[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/novobacsi/reclip/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/novobacsi/reclip/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/novobacsi/reclip/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/novobacsi/reclip/compare/v1.1.0...v1.2.0

@@ -13,6 +13,37 @@ os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 jobs = {}
 
+# Server-wide cap on concurrent downloads, shared by all users.
+# Extra jobs wait in FIFO order in the "queued" state.
+MAX_DOWNLOADS = max(1, int(os.environ.get("RECLIP_MAX_DOWNLOADS", "4")))
+_slots = threading.Condition()
+_active = set()    # job_ids currently holding a slot
+_waiting = []      # job_ids queued for a slot, oldest first
+
+
+def _acquire_slot(job_id):
+    with _slots:
+        _waiting.append(job_id)
+        while _waiting[0] != job_id or len(_active) >= MAX_DOWNLOADS:
+            _slots.wait()
+        _waiting.pop(0)
+        _active.add(job_id)
+
+
+def _release_slot(job_id):
+    with _slots:
+        _active.discard(job_id)
+        _slots.notify_all()
+
+
+def _queue_position(job_id):
+    """1-based position in the wait queue, or None if not waiting."""
+    with _slots:
+        try:
+            return _waiting.index(job_id) + 1
+        except ValueError:
+            return None
+
 
 def parse_ytdlp_json(stdout):
     """Parse yt-dlp JSON output.
@@ -59,6 +90,15 @@ def _log_failure(job_id, returncode, tail, note):
 
 
 def run_download(job_id, url, format_choice, format_id):
+    _acquire_slot(job_id)
+    try:
+        jobs[job_id]["status"] = "downloading"
+        _run_download(job_id, url, format_choice, format_id)
+    finally:
+        _release_slot(job_id)
+
+
+def _run_download(job_id, url, format_choice, format_id):
     job = jobs[job_id]
     out_template = os.path.join(DOWNLOAD_DIR, f"{job_id}.%(ext)s")
 
@@ -270,7 +310,7 @@ def start_download():
         return jsonify({"error": "No URL provided"}), 400
 
     job_id = uuid.uuid4().hex[:10]
-    jobs[job_id] = {"status": "downloading", "url": url, "title": title}
+    jobs[job_id] = {"status": "queued", "url": url, "title": title}
 
     thread = threading.Thread(target=run_download, args=(job_id, url, format_choice, format_id))
     thread.daemon = True
@@ -284,14 +324,24 @@ def check_status(job_id):
     job = jobs.get(job_id)
     if not job:
         return jsonify({"error": "Job not found"}), 404
-    return jsonify({
+    resp = {
         "status": job["status"],
         "error": job.get("error"),
         "filename": job.get("filename"),
         "progress": job.get("progress", ""),
         "speed": job.get("speed", ""),
         "eta": job.get("eta", ""),
-    })
+    }
+    if job["status"] == "queued":
+        resp["queue_position"] = _queue_position(job_id)
+    return jsonify(resp)
+
+
+@app.route("/api/slots")
+def slots():
+    with _slots:
+        active, queued = len(_active), len(_waiting)
+    return jsonify({"max": MAX_DOWNLOADS, "active": active, "queued": queued})
 
 
 @app.route("/api/file/<job_id>")
