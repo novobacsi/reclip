@@ -60,6 +60,7 @@ Set these environment variables before starting ReClip:
 | `RECLIP_TIMEOUT` | `300` | Time limit per download, in seconds. `0` means no limit (a stuck download then holds its slot until restart). Live recordings have no limit. |
 | `RECLIP_MAX_LIVE_DURATION` | `28800` | Maximum length of a live recording, in seconds (default 8 hours). The recording is stopped and saved when it's reached. `0` means no limit. |
 | `RECLIP_MAX_DOWNLOADS` | `4` | Maximum concurrent downloads across all users. Extra downloads wait in line. Live recordings don't count. |
+| `RECLIP_RETENTION_HOURS` | `24` | How long finished files are kept on the server, in hours. `0` keeps them forever. History entries stay and show "file removed". |
 | `RECLIP_DATA_DIR` | `./data` | Where the download history database is kept. Docker Compose stores it in the `reclip-data` volume. |
 | `RECLIP_NO_UPDATE` | unset | Set to `1` to skip the automatic yt-dlp update on startup. |
 
@@ -133,7 +134,7 @@ While recording, the card shows the elapsed time and size. Click **Stop** to fin
 
 ### History
 
-The **History** section under the cards lists past downloads — from everyone using this server — with **Save** while the file is still there and **Delete** to remove the entry and its file. It survives restarts: finished files stay downloadable, a download interrupted by a restart shows as failed, and an interrupted live recording is finalized from what was recorded so far.
+The **History** section under the cards lists past downloads — from everyone using this server — with **Save** while the file is still there and **Delete** to remove the entry and its file. Files are deleted automatically 24 hours after they finished (`RECLIP_RETENTION_HOURS`); the entries stay. It survives restarts: finished files stay downloadable, a download interrupted by a restart shows as failed, and an interrupted live recording is finalized from what was recorded so far.
 
 ## Supported Sites
 

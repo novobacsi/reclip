@@ -427,6 +427,7 @@
     .history summary::before { content: '▸ '; }
     .history[open] summary::before { content: '▾ '; }
     .history-list { margin-top: 10px; }
+    .history-note { text-transform: none; letter-spacing: 0; }
     .history-empty { font-size: 0.72rem; color: var(--muted); padding: 8px 0; }
     .history-item {
       display: flex;
@@ -546,7 +547,7 @@
     <div id="cards" class="cards"></div>
 
     <details class="history" id="history">
-      <summary>History</summary>
+      <summary>History{% if retention_hours %} <span class="history-note">· files are kept for {{ retention_hours }} h</span>{% endif %}</summary>
       <div class="history-list" id="historyList"></div>
     </details>
 

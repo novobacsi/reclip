@@ -5,6 +5,7 @@ import uuid
 import signal
 import glob
 import json
+import math
 import re
 import shutil
 import sqlite3
@@ -66,13 +67,14 @@ def _db_finish(job_id, job):
             size = os.path.getsize(job["file"])
         except OSError:
             pass
+    job["finished_at"] = time.time()  # lets the cleanup forget old jobs in memory
     # Only the name is stored, so moving the install doesn't orphan the history.
     file = os.path.basename(job["file"]) if job.get("file") else None
     _db_execute(
         "UPDATE jobs SET status = ?, error = ?, file = ?, filename = ?, size = ?,"
         " auto_stopped = ?, finished_at = ? WHERE id = ?",
         (job["status"], job.get("error"), file, job.get("filename"), size,
-         int(job.get("auto_stopped", False)), time.time(), job_id))
+         int(job.get("auto_stopped", False)), job["finished_at"], job_id))
 
 
 def _read_version():
@@ -94,6 +96,12 @@ MAX_DOWNLOADS = max(1, int(os.environ.get("RECLIP_MAX_DOWNLOADS", "4")))
 DOWNLOAD_TIMEOUT = max(0, int(os.environ.get("RECLIP_TIMEOUT", "300")))
 # Maximum length of a live recording in seconds (default 8 h); 0 disables it.
 MAX_LIVE_DURATION = max(0, int(os.environ.get("RECLIP_MAX_LIVE_DURATION", "28800")))
+# How long finished files are kept, in hours (decimals allowed); 0 keeps them forever.
+RETENTION_HOURS = float(os.environ.get("RECLIP_RETENTION_HOURS", "24"))
+if not math.isfinite(RETENTION_HOURS) or RETENTION_HOURS < 0:
+    RETENTION_HOURS = 0.0
+CLEANUP_INTERVAL = 600  # seconds between cleanup passes
+ORPHAN_AGE = 3600       # files with no history entry are removed once this old
 _slots = threading.Condition()
 _active = set()    # job_ids currently holding a slot
 _waiting = []      # job_ids queued for a slot, oldest first
@@ -465,7 +473,8 @@ def _run_download(job_id, url, format_choice, format_id, live=False, from_start=
 
 @app.route("/")
 def index():
-    return render_template("index.html", version=APP_VERSION)
+    return render_template("index.html", version=APP_VERSION,
+                           retention_hours=f"{RETENTION_HOURS:g}" if RETENTION_HOURS else None)
 
 
 @app.route("/api/info", methods=["POST"])
@@ -684,9 +693,15 @@ def delete_history(job_id):
 @app.route("/api/file/<job_id>")
 def download_file(job_id):
     job = jobs.get(job_id)
-    if not job or job["status"] != "done":
+    if job and job["status"] == "done":
+        try:
+            return send_file(job["file"], as_attachment=True, download_name=job["filename"])
+        except FileNotFoundError:
+            pass  # removed by cleanup or DELETE while this request was on its way
+    elif job or not JOB_ID_RE.fullmatch(job_id) or \
+            not _db_execute("SELECT 1 FROM jobs WHERE id = ? AND status = 'done'", (job_id,)):
         return jsonify({"error": "File not ready"}), 404
-    return send_file(job["file"], as_attachment=True, download_name=job["filename"])
+    return jsonify({"error": "File expired"}), 410
 
 
 @app.route("/health")
@@ -715,7 +730,8 @@ def _restore_history():
             jobs[row["id"]] = {"status": "done", "url": row["url"], "title": row["title"],
                                "live": bool(row["live"]), "format": row["format"],
                                "file": path, "filename": row["filename"],
-                               "auto_stopped": bool(row["auto_stopped"])}
+                               "auto_stopped": bool(row["auto_stopped"]),
+                               "finished_at": row["finished_at"] or time.time()}
     interrupted = _db_execute("SELECT * FROM jobs WHERE status = 'running'")
     threading.Thread(target=_settle_interrupted, args=(interrupted,), daemon=True).start()
 
@@ -755,13 +771,57 @@ def _settle_one(row):
                 os.remove(f)
             except OSError:
                 pass
-    job.update(status="done", error=None, file=salvaged,
-               filename=_download_name(row["title"], salvaged))
-    jobs[row["id"]] = dict(job, url=row["url"], live=True, format=row["format"])
+    job.update(status="done", error=None, file=salvaged, url=row["url"], live=True,
+               format=row["format"], filename=_download_name(row["title"], salvaged))
+    jobs[row["id"]] = job  # same dict: _db_finish then stamps its finished_at
     return job
 
 
+def _cleanup():
+    """Delete files of jobs that finished more than RETENTION_HOURS ago.
+
+    Works from the files on disk, so it also catches raw files kept after a
+    failed recording and files no history entry knows about (older than
+    ORPHAN_AGE). Only ReClip's own "<job_id>.*" files are ever touched, and
+    never those of a running job. History entries are kept ("file removed").
+    """
+    now = time.time()
+    cutoff = now - RETENTION_HOURS * 3600
+    for job_id, job in list(jobs.items()):
+        if (job.get("finished_at") or now) < cutoff:
+            jobs.pop(job_id, None)
+    rows = {r["id"]: r for r in _db_execute("SELECT id, status, finished_at FROM jobs")}
+    for path in glob.glob(os.path.join(DOWNLOAD_DIR, "*")):
+        job_id = os.path.basename(path).split(".", 1)[0]
+        job = jobs.get(job_id)
+        if not JOB_ID_RE.fullmatch(job_id) or (job and job.get("finished_at") is None):
+            continue  # not ours, or still running
+        row = rows.get(job_id)
+        try:
+            if row is None:
+                expired = os.path.getmtime(path) < now - ORPHAN_AGE
+            else:
+                expired = row["status"] != "running" and (row["finished_at"] or now) < cutoff
+            if expired:
+                os.remove(path)
+                print(f"[reclip] cleanup: removed {os.path.basename(path)}", file=sys.stderr, flush=True)
+        except OSError:
+            pass
+    _db_execute("UPDATE jobs SET file = NULL WHERE file IS NOT NULL AND finished_at < ?", (cutoff,))
+
+
+def _cleanup_loop():
+    while True:
+        try:
+            _cleanup()
+        except Exception as e:
+            print(f"[reclip] cleanup failed: {e}", file=sys.stderr, flush=True)
+        time.sleep(CLEANUP_INTERVAL)
+
+
 _restore_history()
+if RETENTION_HOURS:
+    threading.Thread(target=_cleanup_loop, daemon=True).start()
 
 
 if __name__ == "__main__":
