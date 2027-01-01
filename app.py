@@ -92,9 +92,9 @@ def _read_version():
 
 APP_VERSION = _read_version()
 
-# Server-wide cap on concurrent (non-live) downloads, shared by all users.
-# Extra jobs wait in FIFO order in the "queued" state. Live recordings are
-# exempt: they can't wait (the stream moves on) and may run for hours.
+# Server-wide cap on concurrent downloads and live recordings, shared by all
+# users. Extra downloads wait in FIFO order in the "queued" state; a live
+# recording can't wait (the stream moves on), so it is refused instead.
 MAX_DOWNLOADS = max(1, int(os.environ.get("RECLIP_MAX_DOWNLOADS", "4")))
 # Per-download time limit in seconds; 0 disables it. Live recordings never time out.
 DOWNLOAD_TIMEOUT = max(0, int(os.environ.get("RECLIP_TIMEOUT", "300")))
@@ -136,6 +136,18 @@ def _acquire_slot(job_id):
             _slots.wait()
         _waiting.pop(0)
         _active.add(job_id)
+        # Wake the next waiter too: if two slots freed up at once it may have
+        # checked (and gone back to sleep) before this one moved out of the way.
+        _slots.notify_all()
+
+
+def _try_acquire_slot(job_id):
+    """Take a slot only if one is free right now and nobody is waiting (live recordings)."""
+    with _slots:
+        if _waiting or len(_active) >= MAX_DOWNLOADS:
+            return False
+        _active.add(job_id)
+        return True
 
 
 def _release_slot(job_id):
@@ -429,14 +441,13 @@ def run_download(job_id, url, format_choice, format_id, live=False, from_start=F
     job = jobs[job_id]
     try:
         if not live:
-            _acquire_slot(job_id)
+            _acquire_slot(job_id)  # live recordings got theirs in start_download
         try:
             job["status"] = "downloading"
             with _cookies_args() as cookies:
                 _run_download(job_id, url, format_choice, format_id, live, from_start, height, cookies)
         finally:
-            if not live:
-                _release_slot(job_id)
+            _release_slot(job_id)
     finally:
         # Every outcome ends up here, so this is the one place that records it.
         if job["status"] not in ("done", "error"):
@@ -730,21 +741,27 @@ def start_download():
         return jsonify({"error": "Invalid format_id"}), 400
 
     job_id = uuid.uuid4().hex[:10]
+    if live and not _try_acquire_slot(job_id):
+        return jsonify({"error": "Server busy: all download slots are in use. Try again later."}), 503
     job = {
         "status": "downloading" if live else "queued",
         "url": url, "title": title, "live": live,
         "format": format_choice, "created_at": time.time(),
     }
-    _db_insert(job_id, job)  # first, so a DB failure leaves no half-registered job
-    jobs[job_id] = job
-
-    thread = threading.Thread(
-        target=run_download,
-        args=(job_id, url, format_choice, format_id),
-        kwargs={"live": live, "from_start": from_start, "height": height},
-    )
-    thread.daemon = True
-    thread.start()
+    try:
+        _db_insert(job_id, job)  # first, so a DB failure leaves no half-registered job
+        jobs[job_id] = job
+        thread = threading.Thread(
+            target=run_download,
+            args=(job_id, url, format_choice, format_id),
+            kwargs={"live": live, "from_start": from_start, "height": height},
+        )
+        thread.daemon = True
+        thread.start()
+    except BaseException:
+        # run_download never ran, so nothing else would give the slot back.
+        _release_slot(job_id)
+        raise
 
     return jsonify({"job_id": job_id})
 

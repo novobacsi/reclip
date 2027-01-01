@@ -611,8 +611,9 @@
 
     function enqueueDownload(idx) {
       const c = cardData[idx];
-      // Live recordings run until stopped, so they bypass the queue instead
-      // of holding one of the MAX_CONCURRENT slots indefinitely.
+      // Live recordings can't wait (the server refuses them when it's full) and
+      // run until stopped, so they skip this per-tab queue instead of holding
+      // one of its MAX_CONCURRENT slots for hours.
       if (c.isLive) return dlCard(idx);
       c.status = 'queued';
       c.error = null;
@@ -1151,7 +1152,8 @@
       a.click();
     }
 
-    // Server-wide slot indicator: "● ● ● ○  3/4 downloading · 2 waiting · 1 live".
+    // Server-wide slot indicator: "● ● ● ○  3/4 slots in use · 2 waiting · 1 live"
+    // (slots are shared by downloads and live recordings).
     // Shared by all users of this server, refreshed every 10 seconds.
     async function refreshServerLoad() {
       if (document.hidden) return;
@@ -1161,11 +1163,11 @@
         const d = await res.json();
         const dots = Array.from({ length: d.max }, (_, i) =>
           `<span class="slot-dot${i < d.active ? ' on' : ''}"></span>`).join('');
-        let text = `${d.active}/${d.max} downloading`;
+        let text = `${d.active}/${d.max} slots in use`;
         if (d.queued) text += ` · ${d.queued} waiting`;
         if (d.live) text += ` · ${d.live} live`;
         el.className = 'server-load' + (d.active >= d.max ? ' full' : '');
-        el.title = 'Downloads running on this server, across all users';
+        el.title = 'Downloads and live recordings running on this server, across all users';
         el.innerHTML = `<span>Server</span><span class="slot-dots">${dots}</span><span>${esc(text)}</span>`;
       } catch {
         el.textContent = '';

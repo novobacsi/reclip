@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `RECLIP_RETENTION_HOURS` (default 24, `0` = keep forever): finished files, kept raw files of failed recordings and leftover files are deleted automatically; history entries stay and show "file removed". Old jobs are also dropped from memory, which previously grew without limit (unless retention is `0`). `/api/file` answers `410 File expired` for such jobs.
 
 ### Changed
+- Live recordings now count against `RECLIP_MAX_DOWNLOADS` like downloads. When all slots are busy, a new recording is refused with "Server busy" (it can't wait in line like a download, because the stream moves on).
 - Docker image hardened: the app code is read-only for the (unprivileged) runtime user, the base image is `python:3.12-slim-bookworm`, Flask and gunicorn versions are bounded, and yt-dlp updates go to `/tmp` so the container runs with any user id (`user:` / `--user`, with folders owned by that user) and a read-only root filesystem. The compose file now enables `read_only`, `cap_drop: ALL`, `no-new-privileges` and a process limit. The container stops with a clear message if the downloads or data folder isn't writable.
 
 ### Security

@@ -62,7 +62,7 @@ Set these environment variables before starting ReClip:
 | `HOST` | `127.0.0.1` | Address to bind when running `app.py` / `reclip.sh`. Set to `0.0.0.0` to reach ReClip from other devices on your network. Docker always binds `0.0.0.0`. |
 | `RECLIP_TIMEOUT` | `300` | Time limit per download, in seconds. `0` means no limit (a stuck download then holds its slot until restart). Live recordings have no limit. |
 | `RECLIP_MAX_LIVE_DURATION` | `28800` | Maximum length of a live recording, in seconds (default 8 hours). The recording is stopped and saved when it's reached. `0` means no limit. |
-| `RECLIP_MAX_DOWNLOADS` | `4` | Maximum concurrent downloads across all users. Extra downloads wait in line. Live recordings don't count. |
+| `RECLIP_MAX_DOWNLOADS` | `4` | Maximum concurrent downloads and live recordings across all users. Extra downloads wait in line; a live recording is refused ("Server busy") when all slots are in use. |
 | `RECLIP_RETENTION_HOURS` | `24` | How long finished files are kept on the server, in hours. `0` keeps them forever. History entries stay and show "file removed". |
 | `RECLIP_DATA_DIR` | `./data` | Where the download history database is kept. Docker Compose stores it in the `reclip-data` volume. |
 | `RECLIP_ALLOWED_HOSTS` | unset | Comma-separated host names ReClip may be reached by, e.g. `reclip.example.com,192.168.1.10`. Other `Host` headers get `400`, which protects against DNS rebinding (a malicious website using your browser to reach ReClip on your network). Ports are ignored; write IPv6 addresses as `[fd00::5]`. `localhost`, `127.0.0.1` and `[::1]` always work. Unset allows any host. Behind a reverse proxy, list the public name (see below). |
@@ -138,7 +138,7 @@ Paste the URL of a stream that is live right now (a channel's `/live` URL works 
 
 ![Live stream ready to record](assets/preview-live-ready.png)
 
-While recording, the card shows the elapsed time and size. Click **Stop** to finish — ReClip finalizes the recording into a playable file and saves it. Recordings are stopped and saved automatically after 8 hours (see `RECLIP_MAX_LIVE_DURATION`) and don't count against the download limit.
+While recording, the card shows the elapsed time and size. Click **Stop** to finish — ReClip finalizes the recording into a playable file and saves it. Recordings are stopped and saved automatically after 8 hours (see `RECLIP_MAX_LIVE_DURATION`). Each recording uses one of the server's download slots (`RECLIP_MAX_DOWNLOADS`) for as long as it runs; if all slots are busy, **Record** is refused with "Server busy" instead of waiting, since a live stream can't be paused.
 
 ![Recording a live stream](assets/preview-live.png)
 
