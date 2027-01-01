@@ -23,6 +23,8 @@ jobs = {}
 MAX_DOWNLOADS = max(1, int(os.environ.get("RECLIP_MAX_DOWNLOADS", "4")))
 # Per-download time limit in seconds; 0 disables it. Live recordings never time out.
 DOWNLOAD_TIMEOUT = max(0, int(os.environ.get("RECLIP_TIMEOUT", "300")))
+# Maximum length of a live recording in seconds (default 8 h); 0 disables it.
+MAX_LIVE_DURATION = max(0, int(os.environ.get("RECLIP_MAX_LIVE_DURATION", "28800")))
 _slots = threading.Condition()
 _active = set()    # job_ids currently holding a slot
 _waiting = []      # job_ids queued for a slot, oldest first
@@ -168,6 +170,23 @@ def _salvage_live(job_id, format_choice):
     return out
 
 
+def _stop_live(job, proc):
+    """Ask a live recording to stop; _run_download then finalizes the file.
+
+    SIGINT (not SIGKILL) lets yt-dlp tell ffmpeg to quit cleanly, so the
+    recorded file is playable. If yt-dlp hangs on shutdown it is killed after
+    30 s, and the .part files it left are remuxed instead. Stopping twice is a
+    no-op: a second SIGINT would make yt-dlp abort instead of finishing.
+    """
+    if job.get("stopping"):
+        return
+    job["stopping"] = True
+    proc.send_signal(signal.SIGINT)
+    t = threading.Timer(30, lambda: proc.poll() is None and proc.kill())
+    t.daemon = True
+    t.start()
+
+
 def run_download(job_id, url, format_choice, format_id, live=False, from_start=False, height=None):
     if live:
         _run_download(job_id, url, format_choice, format_id, live, from_start, height)
@@ -242,10 +261,19 @@ def _run_download(job_id, url, format_choice, format_id, live=False, from_start=
     job["proc"] = proc
     job["started"] = time.time()
 
-    # Live recordings run until the stream ends or the user stops them,
-    # so they get no timeout.
-    timer = None if live or not DOWNLOAD_TIMEOUT else threading.Timer(DOWNLOAD_TIMEOUT, _kill)
+    def _auto_stop():
+        if proc.poll() is None and not job.get("stopping"):
+            job["auto_stopped"] = True  # only if this timer is what stops it
+            _stop_live(job, proc)
+
+    # Downloads are killed at the time limit; live recordings are stopped
+    # (and kept) at the maximum recording length. 0 disables either limit.
+    if live:
+        timer = threading.Timer(MAX_LIVE_DURATION, _auto_stop) if MAX_LIVE_DURATION else None
+    else:
+        timer = threading.Timer(DOWNLOAD_TIMEOUT, _kill) if DOWNLOAD_TIMEOUT else None
     if timer:
+        timer.daemon = True
         timer.start()
     try:
         for line in proc.stdout:
@@ -481,6 +509,7 @@ def check_status(job_id):
         "eta": job.get("eta", ""),
         "live": job.get("live", False),
         "stopping": job.get("stopping", False),
+        "auto_stopped": job.get("auto_stopped", False),
     }
     if job["status"] == "queued":
         resp["queue_position"] = _queue_position(job_id)
@@ -517,15 +546,7 @@ def stop_recording(job_id):
     proc = job.get("proc")
     if not proc or proc.poll() is not None:
         return jsonify({"error": "Recording is not running"}), 400
-    job["stopping"] = True
-    # SIGINT (not SIGKILL) lets yt-dlp tell ffmpeg to quit cleanly, so the
-    # recorded file is finalized and playable.
-    proc.send_signal(signal.SIGINT)
-    # If yt-dlp hangs on shutdown, kill it; run_download then remuxes the
-    # .part files it left.
-    t = threading.Timer(30, lambda: proc.poll() is None and proc.kill())
-    t.daemon = True
-    t.start()
+    _stop_live(job, proc)
     return jsonify({"ok": True})
 
 

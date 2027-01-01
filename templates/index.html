@@ -768,7 +768,7 @@
           </div>`;
       } else if (c.status === 'done') {
         actionHtml = `<button class="card-dl-btn done" onclick="saveCard(${idx})">Save</button>
-          <span class="card-status done">${esc(c.filename || '')}</span>`;
+          <span class="card-status done">${esc(c.filename || '')}${c.autoStopped ? ' · stopped at the recording time limit' : ''}</span>`;
       } else if (c.status === 'error') {
         actionHtml = `<button class="card-dl-btn" onclick="enqueueDownload(${idx})">Retry</button>
           <span class="card-status error">${esc(friendlyError(c.error || 'Download failed'))}</span>`;
@@ -880,6 +880,7 @@
             clearInterval(iv);
             c.status = 'done';
             c.filename = data.filename;
+            c.autoStopped = !!data.auto_stopped;
             renderCard(idx);
             saveCard(idx);
             resolve();
