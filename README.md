@@ -61,6 +61,52 @@ Set these environment variables before starting ReClip:
 | `RECLIP_MAX_DOWNLOADS` | `4` | Maximum concurrent downloads across all users. Extra downloads wait in line. Live recordings don't count. |
 | `RECLIP_NO_UPDATE` | unset | Set to `1` to skip the automatic yt-dlp update on startup. |
 
+## Reverse proxy
+
+ReClip works at the root of a domain (`reclip.example.com`) or under a sub-path (`example.com/reclip/`). For a sub-path, the proxy must **strip the prefix** before passing requests on, because ReClip itself always serves from `/`. ReClip has no login, so put authentication in front of it (e.g. your proxy's basic auth or an SSO middleware) if it's reachable from outside your network — and make sure ReClip itself is only reachable through the proxy: with Docker, publish the port on loopback only (`"127.0.0.1:8899:8899"`) or drop `ports:` and put the proxy on the same Docker network. (Docker's published ports bypass host firewalls like ufw.) `reclip.sh` already listens on `127.0.0.1` only.
+
+**nginx** — sub-path:
+
+```nginx
+location /reclip/ {
+    proxy_pass http://127.0.0.1:8899/;   # trailing slash strips /reclip
+    proxy_read_timeout 120s;             # fetching video info can take up to 60 s
+    proxy_buffering off;                 # stream large files straight to the browser
+}
+```
+
+**Caddy** — sub-path (`handle_path` strips the prefix):
+
+```caddy
+example.com {
+    redir /reclip /reclip/
+    handle_path /reclip/* {
+        reverse_proxy 127.0.0.1:8899
+    }
+}
+```
+
+Or a whole subdomain:
+
+```caddy
+reclip.example.com {
+    reverse_proxy 127.0.0.1:8899
+}
+```
+
+**Traefik** — Docker labels for the `reclip` service, sub-path (not tested by us; adapt to your setup):
+
+```yaml
+labels:
+  - traefik.enable=true
+  - traefik.http.routers.reclip.rule=Path(`/reclip`) || PathPrefix(`/reclip/`)
+  - traefik.http.routers.reclip.middlewares=reclip-strip
+  - traefik.http.middlewares.reclip-strip.stripprefix.prefixes=/reclip
+  - traefik.http.services.reclip.loadbalancer.server.port=8899
+```
+
+Opening the sub-path without the trailing slash (`/reclip`) ends up at `/reclip/`: nginx and Caddy redirect it themselves, and otherwise the page redirects itself.
+
 ## Usage
 
 1. Paste one or more video URLs into the input box

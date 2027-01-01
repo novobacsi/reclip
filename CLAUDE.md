@@ -51,6 +51,10 @@ Key design points to preserve when editing:
 - `/api/stop` and the max-length timer both go through `_stop_live`, which sets `job["stopping"]` and sends **SIGINT** (not SIGKILL) so yt-dlp shuts ffmpeg down cleanly; a 30s timer kills it if it hangs.
 - Stopping (or a live stream failing) interrupts yt-dlp before post-processing, leaving an MPEG-TS stream named `<job_id>.mp4` or separate `.part` streams (with `--live-from-start`). `_salvage_live` remuxes these with ffmpeg into `<job_id>.live.mp4` (or re-encodes to `.live.mp3`) while the job shows `finalizing`. If salvage fails, the raw files are **kept** on disk for manual recovery rather than deleted.
 
+### Relative URLs (reverse proxy / sub-path)
+
+Every URL in index.html is relative (`fetch('api/…')`, `static/favicon.svg`, `api/file/…`) so the app works behind a proxy that serves it under a sub-path like `/reclip/` with the prefix stripped. Never add a leading `/` to a new URL. An inline script at the top of `<head>` redirects a path without a trailing slash (`/reclip` → `/reclip/`), since relative URLs would otherwise resolve against the parent path. README has tested nginx and Caddy examples.
+
 ### Frontend queueing
 
 There are two independent limits: the server cap (`RECLIP_MAX_DOWNLOADS`) and a per-browser-tab cap, `MAX_CONCURRENT = 2` in index.html (`enqueueDownload` / `pumpQueue`). Every download, including "Download All", goes through the client queue; live recordings bypass both. A card waiting on the server shows "Server busy · waiting for a slot (#N in line)". During polling, the progress text and bar are updated in place rather than re-rendering the card, so the spinner doesn't restart every tick.

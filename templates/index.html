@@ -4,7 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ReClip — Free Media Downloader</title>
-  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <script>
+    // All URLs below are relative, so ReClip also works under a sub-path
+    // (e.g. example.com/reclip/) behind a reverse proxy. That needs the page
+    // URL to end in "/", otherwise "api/…" would resolve against the parent.
+    if (!location.pathname.endsWith('/')) {
+      const u = new URL(location.href);
+      u.pathname += '/';  // changing only the path can never leave this site
+      location.replace(u);
+    }
+  </script>
+  <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
   <style>
@@ -634,7 +644,7 @@
       // Check if youtube playlist URL
       for (let i = 0; i < urls.length; i++) {
         if (urls[i].includes('list=')) {
-          const res = await fetch('/api/playlist', {
+          const res = await fetch('api/playlist', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ url: urls[i] }),
@@ -654,7 +664,7 @@
         renderCard(idx);
 
         try {
-          const res = await fetch('/api/info', {
+          const res = await fetch('api/info', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ url }),
@@ -817,7 +827,7 @@
       c.stopping = true;
       renderCard(idx);
       try {
-        const res = await fetch(`/api/stop/${c.jobId}`, { method: 'POST' });
+        const res = await fetch(`api/stop/${c.jobId}`, { method: 'POST' });
         const data = await res.json();
         if (data.error) {
           c.stopping = false;
@@ -847,7 +857,7 @@
 
       const fmt = (c.formats || []).find(f => f.id === c.selectedFormatId);
       try {
-        const res = await fetch('/api/download', {
+        const res = await fetch('api/download', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -881,7 +891,7 @@
       const c = cardData[idx];
       const iv = setInterval(async () => {
         try {
-          const res = await fetch(`/api/status/${c.jobId}`);
+          const res = await fetch(`api/status/${c.jobId}`);
           const data = await res.json();
           if (data.status === 'done') {
             clearInterval(iv);
@@ -945,7 +955,7 @@
       const c = cardData[idx];
       if (!c.jobId) return;
       const a = document.createElement('a');
-      a.href = `/api/file/${c.jobId}`;
+      a.href = `api/file/${c.jobId}`;
       a.download = c.filename || '';
       a.click();
     }
@@ -956,7 +966,7 @@
       if (document.hidden) return;
       const el = document.getElementById('serverLoad');
       try {
-        const res = await fetch('/api/slots');
+        const res = await fetch('api/slots');
         const d = await res.json();
         const dots = Array.from({ length: d.max }, (_, i) =>
           `<span class="slot-dot${i < d.active ? ' on' : ''}"></span>`).join('');
