@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2027-01-01
+### Added
+- yt-dlp's last output lines are logged to stderr when a download fails.
+
+### Fixed
+- Failed or timed-out downloads no longer leave partial files in `downloads/`.
+- A download is no longer reported as failed when yt-dlp exits with an error after the final file was written.
+- Error messages show yt-dlp's actual `ERROR:` line instead of whatever line was printed last.
+- The finished file is picked reliably (exact `<job_id>.mp4`/`.mp3` preferred).
+
 ## [1.2.0] - 2027-01-01
 ### Added
 - Live download progress on each card: percentage, speed, ETA and a progress bar.
@@ -23,7 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial fork of ReClip (upstream commit `1d161d1`).
 
-[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/novobacsi/reclip/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/novobacsi/reclip/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/novobacsi/reclip/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/novobacsi/reclip/releases/tag/v1.0.0

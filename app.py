@@ -1,4 +1,5 @@
 import os
+import sys
 import uuid
 import glob
 import json
@@ -27,6 +28,34 @@ def parse_ytdlp_json(stdout):
             continue
         return json.loads(line)
     raise ValueError("yt-dlp returned no data")
+
+
+def _job_files(job_id):
+    return glob.glob(os.path.join(DOWNLOAD_DIR, f"{job_id}.*"))
+
+
+def _remove_job_files(job_id):
+    for f in _job_files(job_id):
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+
+
+def _error_line(tail):
+    """Most relevant line to show the user: the last ERROR line, else the last line."""
+    for line in reversed(tail):
+        if line.startswith("ERROR:"):
+            return line
+    return tail[-1] if tail else ""
+
+
+def _log_failure(job_id, returncode, tail, note):
+    """Log yt-dlp's last output lines; the UI only shows the final one."""
+    print(f"[reclip] job {job_id}: yt-dlp exited {returncode} ({note})",
+          file=sys.stderr, flush=True)
+    for line in tail:
+        print(f"[reclip] job {job_id}:   {line}", file=sys.stderr, flush=True)
 
 
 def run_download(job_id, url, format_choice, format_id):
@@ -96,23 +125,37 @@ def run_download(job_id, url, format_choice, format_id):
         timer.cancel()
 
     if timed_out["flag"]:
+        _remove_job_files(job_id)
         job["status"] = "error"
         job["error"] = "Download timed out (5 min limit)"
         return
 
     if proc.returncode != 0:
-        job["status"] = "error"
-        job["error"] = tail[-1] if tail else "Download failed"
-        return
+        # yt-dlp can exit non-zero even after writing the final file. Never
+        # throw away a finished file just because of the exit code.
+        ext = "mp3" if format_choice == "audio" else "mp4"
+        final = os.path.join(DOWNLOAD_DIR, f"{job_id}.{ext}")
+        has_final = os.path.exists(final) and os.path.getsize(final) > 0
+        if has_final:
+            _log_failure(job_id, proc.returncode, tail, "final file present, treating as success")
+        else:
+            _log_failure(job_id, proc.returncode, tail, "download failed")
+            _remove_job_files(job_id)
+            job["status"] = "error"
+            job["error"] = _error_line(tail) or "Download failed"
+            return
 
     try:
-        files = glob.glob(os.path.join(DOWNLOAD_DIR, f"{job_id}.*"))
+        files = _job_files(job_id)
         if not files:
             job["status"] = "error"
             job["error"] = "Download completed but no file was found"
             return
 
-        if format_choice == "audio":
+        exact = os.path.join(DOWNLOAD_DIR, f"{job_id}.{'mp3' if format_choice == 'audio' else 'mp4'}")
+        if exact in files:
+            chosen = exact
+        elif format_choice == "audio":
             target = [f for f in files if f.endswith(".mp3")]
             chosen = target[0] if target else files[0]
         else:
