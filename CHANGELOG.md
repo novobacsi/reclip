@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reverse proxy support, including serving ReClip under a sub-path such as `example.com/reclip/` (all frontend URLs are now relative); README has nginx, Caddy and Traefik examples and explains how to keep ReClip reachable only through the proxy.
 - Download history (SQLite, in `RECLIP_DATA_DIR`, default `./data`; Docker volume `reclip-data`): a History section lists past downloads with Save and Delete; `GET /api/history` and `DELETE /api/history/<id>`.
 - Finished downloads stay downloadable after a restart; downloads interrupted by a restart are marked as failed, and interrupted live recordings are finalized from what was recorded.
+- Cookies for sites that need a sign-in, managed in the page's new Advanced section (upload or paste a `cookies.txt`); stored in the data folder, used for every yt-dlp call, and never sent back to the browser. `GET`/`PUT`/`DELETE /api/cookies`.
 - `RECLIP_RETENTION_HOURS` (default 24, `0` = keep forever): finished files, kept raw files of failed recordings and leftover files are deleted automatically; history entries stay and show "file removed". Old jobs are also dropped from memory, which previously grew without limit (unless retention is `0`). `/api/file` answers `410 File expired` for such jobs.
 
 ## [1.6.0] - 2027-01-01

@@ -20,6 +20,7 @@ Fork of [averygan/reclip](https://github.com/averygan/reclip) with download prog
 - Live progress: percentage, speed, ETA and a progress bar
 - Live stream recording — record from now or from the start of the stream, stop whenever you like
 - Download history that survives restarts, with Save and Delete for past downloads
+- Cookies for sites that need a sign-in, managed from the browser
 - Download queue: a server-wide limit on concurrent downloads, with your place in line and a load indicator
 - yt-dlp updates itself on startup, so broken site extractors get fixed automatically
 - Clean, responsive UI — no frameworks, no build step
@@ -75,6 +76,7 @@ location /reclip/ {
     proxy_pass http://127.0.0.1:8899/;   # trailing slash strips /reclip
     proxy_read_timeout 120s;             # fetching video info can take up to 60 s
     proxy_buffering off;                 # stream large files straight to the browser
+    client_max_body_size 2m;             # room for uploading a cookies.txt (max 1 MiB)
 }
 ```
 
@@ -136,13 +138,19 @@ While recording, the card shows the elapsed time and size. Click **Stop** to fin
 
 The **History** section under the cards lists past downloads — from everyone using this server — with **Save** while the file is still there and **Delete** to remove the entry and its file. Files are deleted automatically 24 hours after they finished (`RECLIP_RETENTION_HOURS`); the entries stay. It survives restarts: finished files stay downloadable, a download interrupted by a restart shows as failed, and an interrupted live recording is finalized from what was recorded so far.
 
+### Cookies (sites that need a sign-in)
+
+Some downloads only work when you're signed in: age-restricted or members-only videos, Instagram, or YouTube asking you to "confirm you're not a bot" (common on servers and VPNs). Open **Advanced**, then upload or paste a `cookies.txt` file exported from a browser where you're signed in (Netscape format, e.g. with the "Get cookies.txt LOCALLY" extension). ReClip stores it in the data folder and uses it for every download. Tip: export from a private/incognito window and close it afterwards, so the browser doesn't rotate the session away; re-export when downloads start asking for a sign-in again.
+
+Keep in mind: the cookies give access to those accounts and are used for **everyone's** downloads on this server. They are never shown again after saving, but anyone who can open ReClip can replace or remove them — another reason to keep ReClip private or behind a login.
+
 ## Supported Sites
 
 Anything [yt-dlp supports](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), including:
 
 YouTube, TikTok, Instagram, Twitter/X, Reddit, Facebook, Vimeo, Twitch, Dailymotion, SoundCloud, Loom, Streamable, Pinterest, Tumblr, Threads, LinkedIn, and many more.
 
-If a site suddenly stops working, it's usually fixed by a newer yt-dlp — restart ReClip to update it.
+If a site suddenly stops working, it's usually fixed by a newer yt-dlp — restart ReClip to update it. If it asks you to sign in, add cookies (see above).
 
 ## Stack
 

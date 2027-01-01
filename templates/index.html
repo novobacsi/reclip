@@ -457,6 +457,26 @@
     }
     .history-btn:hover { border-color: var(--fg); }
 
+    /* Advanced: cookies */
+    .cookies-status { font-size: 0.72rem; margin-top: 10px; }
+    .cookies-help { font-size: 0.66rem; color: var(--muted); line-height: 1.6; margin: 8px 0; }
+    .cookies-input {
+      width: 100%;
+      min-height: 70px;
+      margin-top: 6px;
+      padding: 8px;
+      border: 1.5px solid var(--card-border);
+      border-radius: 8px;
+      background: var(--card);
+      color: var(--fg);
+      font-family: 'DM Mono', monospace;
+      font-size: 0.66rem;
+      resize: vertical;
+    }
+    .cookies-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+    .cookies-msg { font-size: 0.66rem; color: var(--muted); }
+    .cookies-msg.error { color: var(--error); }
+
     /* Download all bar */
     .dl-all-bar {
       display: flex;
@@ -549,6 +569,26 @@
     <details class="history" id="history">
       <summary>History{% if retention_hours %} <span class="history-note">· files are kept for {{ retention_hours }} h</span>{% endif %}</summary>
       <div class="history-list" id="historyList"></div>
+    </details>
+
+    <details class="history" id="advanced">
+      <summary>Advanced</summary>
+      <div class="cookies-status" id="cookiesStatus"></div>
+      <p class="cookies-help">
+        <strong>Cookies</strong> let ReClip download what needs you to be signed in: age-restricted or
+        members-only videos, Instagram, or YouTube's "confirm you're not a bot". Export them from your
+        browser as a <code>cookies.txt</code> file (Netscape format, e.g. with the "Get cookies.txt LOCALLY"
+        extension) and upload or paste it here. They are stored on this server and used for
+        <em>everyone's</em> downloads; they grant access to those accounts. Anyone who can open this page can
+        replace or remove them, but they are never shown again.
+      </p>
+      <textarea class="cookies-input" id="cookiesInput" spellcheck="false" placeholder="Paste cookies.txt here, or choose a file below" oninput="document.getElementById('cookiesFile').value = ''"></textarea>
+      <div class="cookies-actions">
+        <input type="file" id="cookiesFile" accept=".txt,text/plain" onchange="document.getElementById('cookiesInput').value = ''">
+        <button class="history-btn" onclick="saveCookies()">Save cookies</button>
+        <button class="history-btn" id="cookiesRemove" onclick="removeCookies()" style="display:none">Remove</button>
+        <span class="cookies-msg" id="cookiesMsg"></span>
+      </div>
     </details>
 
     <div class="footer">
@@ -1052,6 +1092,55 @@
       refreshHistory();
     }
 
+    function showCookies(d) {
+      const el = document.getElementById('cookiesStatus');
+      document.getElementById('cookiesRemove').style.display = d.present ? '' : 'none';
+      if (!d.present) { el.textContent = 'No cookies set.'; return; }
+      const sites = d.domains.slice(0, 5).join(', ') + (d.domains.length > 5 ? ', …' : '');
+      const when = new Date(d.updated_at * 1000).toLocaleString();
+      el.textContent = `Cookies set for ${d.domains.length} site${d.domains.length === 1 ? '' : 's'} (${sites}) · updated ${when}`;
+    }
+
+    async function refreshCookies() {
+      try { showCookies(await (await fetch('api/cookies')).json()); } catch {}
+    }
+
+    function cookiesMsg(text, isError) {
+      const el = document.getElementById('cookiesMsg');
+      el.textContent = text;
+      el.className = 'cookies-msg' + (isError ? ' error' : '');
+    }
+
+    async function saveCookies() {
+      const input = document.getElementById('cookiesInput');
+      const file = document.getElementById('cookiesFile').files[0];
+      const text = file ? await file.text() : input.value;
+      if (!text.trim()) return cookiesMsg('Paste cookies or choose a file first.', true);
+      try {
+        const res = await fetch('api/cookies', { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: text });
+        const d = await res.json().catch(() => ({ error: `Could not save cookies (HTTP ${res.status})` }));
+        if (!res.ok) return cookiesMsg(d.error || 'Could not save cookies', true);
+        input.value = '';
+        document.getElementById('cookiesFile').value = '';
+        showCookies(d);
+        cookiesMsg('Saved.');
+      } catch {
+        cookiesMsg('Could not save cookies', true);
+      }
+    }
+
+    async function removeCookies() {
+      if (!confirm('Remove the stored cookies? Downloads that need a sign-in will stop working.')) return;
+      try {
+        const res = await fetch('api/cookies', { method: 'DELETE' });
+        if (!res.ok) return cookiesMsg(`Could not remove cookies (HTTP ${res.status})`, true);
+        showCookies(await res.json());
+        cookiesMsg('Removed.');
+      } catch {
+        cookiesMsg('Could not remove cookies', true);
+      }
+    }
+
     function saveCard(idx) {
       const c = cardData[idx];
       if (!c.jobId) return;
@@ -1088,6 +1177,8 @@
     // every 10 s while it's open and the tab is visible.
     const historyEl = document.getElementById('history');
     historyEl.addEventListener('toggle', () => { if (historyEl.open) refreshHistory(); });
+    const advancedEl = document.getElementById('advanced');
+    advancedEl.addEventListener('toggle', () => { if (advancedEl.open) refreshCookies(); });
     setInterval(() => { if (historyEl.open && !document.hidden) refreshHistory(); }, 10000);
     document.addEventListener('visibilitychange', refreshServerLoad);
 

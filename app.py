@@ -10,6 +10,8 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import tempfile
+from contextlib import contextmanager
 import threading
 from urllib.parse import urlparse
 from flask import Flask, request, jsonify, send_file, render_template
@@ -161,6 +163,95 @@ def _validate_url(url):
     return url
 
 
+COOKIES_FILE = os.path.join(DATA_DIR, "cookies.txt")
+COOKIES_MAX_BYTES = 1024 * 1024
+COOKIES_HEADER = "# Netscape HTTP Cookie File"  # yt-dlp refuses files without it
+COOKIES_HEADER_RE = re.compile(r"#( Netscape)? HTTP Cookie File")  # what yt-dlp checks
+# Per-call copies live here, not in /tmp, so copies left by a crash are wiped at startup.
+COOKIES_TMP_DIR = os.path.join(DATA_DIR, ".cookies-tmp")
+shutil.rmtree(COOKIES_TMP_DIR, ignore_errors=True)
+os.makedirs(COOKIES_TMP_DIR, mode=0o700, exist_ok=True)
+for _f in glob.glob(os.path.join(DATA_DIR, ".cookies-*.txt")):  # from a crash mid-upload
+    try:
+        os.remove(_f)
+    except OSError:
+        pass
+
+
+def _parse_cookies(text):
+    """Normalize a Netscape cookies.txt. Returns (text, domains), or None if invalid.
+
+    Lines are "domain, subdomains flag, path, secure, expiry, name, value",
+    tab-separated; "#HttpOnly_" marks an HttpOnly cookie, other "#" lines are
+    comments. Anything yt-dlp would reject must be rejected (or fixed) here:
+    yt-dlp prints rejected lines, values included, into its error output.
+    """
+    domains, out = set(), []
+    for line in text.splitlines():
+        prefix = ""
+        if line.startswith("#HttpOnly_"):
+            prefix, line = "#HttpOnly_", line[len("#HttpOnly_"):]
+        elif not line.strip() or line.startswith("#"):
+            out.append(line)
+            continue
+        fields = line.split("\t")
+        if len(fields) != 7 or not fields[0]:
+            return None
+        fields[1] = "TRUE" if fields[0].startswith(".") else "FALSE"  # must match the dot
+        fields[3] = fields[3].upper()
+        if fields[3] not in ("TRUE", "FALSE") or not re.fullmatch(r"[0-9]*(\.[0-9]+)?", fields[4]):
+            return None
+        fields[4] = fields[4].split(".")[0]  # some exporters write fractional seconds
+        domains.add(fields[0].lstrip("."))
+        out.append(prefix + "\t".join(fields))
+    if not domains:
+        return None
+    text = "\n".join(out) + "\n"
+    if not COOKIES_HEADER_RE.match(text):
+        text = COOKIES_HEADER + "\n" + text
+    return text, sorted(domains)
+
+
+def _redact_cookies(line, active):
+    """Hide yt-dlp output about the cookies file when one was passed: it can quote values.
+
+    Without --cookies there is nothing to leak, and yt-dlp's own "use --cookies"
+    hints on sign-in errors stay visible.
+    """
+    if active and "cookie" in line.lower():
+        prefix = "ERROR: " if line.startswith("ERROR:") else ""
+        return prefix + ("Sign-in failed or the stored cookies could not be used;"
+                         " they may have expired, re-export them under Advanced")
+    return line
+
+
+@contextmanager
+def _cookies_args():
+    """yt-dlp arguments for the stored cookies (none if there are none).
+
+    Each call gets its own temporary copy: yt-dlp writes the cookie jar back
+    when it exits, and concurrent jobs must not race on one file.
+    """
+    try:
+        with open(COOKIES_FILE, "rb") as f:
+            data = f.read()
+    except FileNotFoundError:
+        data = None
+    if data is None:
+        yield []
+        return
+    fd, path = tempfile.mkstemp(dir=COOKIES_TMP_DIR, suffix=".txt")  # mode 0600
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        yield ["--cookies", path]
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
 def _request_data():
     data = request.get_json(silent=True)
     return data if isinstance(data, dict) else {}
@@ -281,15 +372,15 @@ def _stop_live(job, proc):
 def run_download(job_id, url, format_choice, format_id, live=False, from_start=False, height=None):
     job = jobs[job_id]
     try:
-        if live:
-            _run_download(job_id, url, format_choice, format_id, live, from_start, height)
-            return
-        _acquire_slot(job_id)
+        if not live:
+            _acquire_slot(job_id)
         try:
             job["status"] = "downloading"
-            _run_download(job_id, url, format_choice, format_id, live, from_start, height)
+            with _cookies_args() as cookies:
+                _run_download(job_id, url, format_choice, format_id, live, from_start, height, cookies)
         finally:
-            _release_slot(job_id)
+            if not live:
+                _release_slot(job_id)
     finally:
         # Every outcome ends up here, so this is the one place that records it.
         if job["status"] not in ("done", "error"):
@@ -298,7 +389,8 @@ def run_download(job_id, url, format_choice, format_id, live=False, from_start=F
         _db_finish(job_id, job)
 
 
-def _run_download(job_id, url, format_choice, format_id, live=False, from_start=False, height=None):
+def _run_download(job_id, url, format_choice, format_id, live=False, from_start=False, height=None,
+                  cookies=()):
     job = jobs[job_id]
     out_template = os.path.join(DOWNLOAD_DIR, f"{job_id}.%(ext)s")
 
@@ -306,7 +398,7 @@ def _run_download(job_id, url, format_choice, format_id, live=False, from_start=
         "yt-dlp", "--no-playlist", "--newline",
         "--progress-template",
         "download:PROGRESS|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
-        "-o", out_template,
+        "-o", out_template, *cookies,
     ]
 
     if live and from_start:
@@ -384,7 +476,7 @@ def _run_download(job_id, url, format_choice, format_id, live=False, from_start=
                     job["speed"] = parts[2].strip()
                     job["eta"] = parts[3].strip()
             elif line.strip():
-                tail.append(line.strip())
+                tail.append(_redact_cookies(line.strip(), bool(cookies)))
                 del tail[:-30]
         proc.wait()
     finally:
@@ -483,11 +575,13 @@ def get_info():
     if not url:
         return jsonify({"error": "A valid http(s) URL is required"}), 400
 
-    cmd = ["yt-dlp", "--no-playlist", "-j", "--", url]
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        with _cookies_args() as cookies:
+            cmd = ["yt-dlp", "--no-playlist", "-j", *cookies, "--", url]
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            used_cookies = bool(cookies)
         if result.returncode != 0:
-            return jsonify({"error": result.stderr.strip().split("\n")[-1]}), 400
+            return jsonify({"error": _redact_cookies(result.stderr.strip().split("\n")[-1], used_cookies)}), 400
 
         info = parse_ytdlp_json(result.stdout)
 
@@ -529,11 +623,13 @@ def get_playlist_info():
     if not url:
         return jsonify({"error": "A valid http(s) URL is required"}), 400
 
-    cmd = ["yt-dlp", "--flat-playlist", "-J", "--", url]
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        with _cookies_args() as cookies:
+            cmd = ["yt-dlp", "--flat-playlist", "-J", *cookies, "--", url]
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            used_cookies = bool(cookies)
         if result.returncode != 0:
-            return jsonify({"error": result.stderr.strip().split("\n")[-1]}), 400
+            return jsonify({"error": _redact_cookies(result.stderr.strip().split("\n")[-1], used_cookies)}), 400
 
         info = json.loads(result.stdout)
         entries = info.get("entries", [])
@@ -621,6 +717,56 @@ def check_status(job_id):
         resp["elapsed"] = int(time.time() - job.get("started", time.time()))
         resp["bytes"] = size
     return jsonify(resp)
+
+
+def _cookies_status():
+    try:
+        with open(COOKIES_FILE, encoding="utf-8", errors="replace") as f:
+            parsed = _parse_cookies(f.read())
+        domains = parsed[1] if parsed else []
+        updated = os.path.getmtime(COOKIES_FILE)
+    except FileNotFoundError:
+        return {"present": False, "domains": [], "updated_at": None}
+    return {"present": True, "domains": domains, "updated_at": updated}
+
+
+@app.route("/api/cookies", methods=["GET"])
+def get_cookies():
+    # Never return the cookies themselves: anyone who can reach the page could read them.
+    return jsonify(_cookies_status())
+
+
+@app.route("/api/cookies", methods=["PUT"])
+def put_cookies():
+    raw = request.stream.read(COOKIES_MAX_BYTES + 1)  # bounded, even for chunked bodies
+    if len(raw) > COOKIES_MAX_BYTES:
+        return jsonify({"error": "Cookies file is too large (max 1 MiB)"}), 413
+    text = raw.decode("utf-8-sig", errors="replace")
+    parsed = None if "\0" in text else _parse_cookies(text)
+    if not parsed:
+        return jsonify({"error": "Not a valid cookies.txt file (Netscape format, tab-separated)"}), 400
+    # Write to a private temp file, then rename, so a reader never sees half a file.
+    fd, tmp = tempfile.mkstemp(dir=DATA_DIR, prefix=".cookies-", suffix=".txt")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(parsed[0])
+        os.replace(tmp, COOKIES_FILE)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    return jsonify(_cookies_status())
+
+
+@app.route("/api/cookies", methods=["DELETE"])
+def delete_cookies():
+    try:
+        os.remove(COOKIES_FILE)
+    except FileNotFoundError:
+        pass
+    return jsonify(_cookies_status())
 
 
 @app.route("/api/slots")
