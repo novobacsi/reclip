@@ -33,7 +33,12 @@ def run_download(job_id, url, format_choice, format_id):
     job = jobs[job_id]
     out_template = os.path.join(DOWNLOAD_DIR, f"{job_id}.%(ext)s")
 
-    cmd = ["yt-dlp", "--no-playlist", "-o", out_template]
+    cmd = [
+        "yt-dlp", "--no-playlist", "--newline",
+        "--progress-template",
+        "download:PROGRESS|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
+        "-o", out_template,
+    ]
 
     if format_choice == "audio":
         cmd += ["-x", "--audio-format", "mp3"]
@@ -44,13 +49,63 @@ def run_download(job_id, url, format_choice, format_id):
 
     cmd.append(url)
 
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        if result.returncode != 0:
-            job["status"] = "error"
-            job["error"] = result.stderr.strip().split("\n")[-1]
-            return
+    # Live progress fields, polled by /api/status.
+    job["progress"] = ""
+    job["speed"] = ""
+    job["eta"] = ""
 
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+    except Exception as e:
+        job["status"] = "error"
+        job["error"] = str(e)
+        return
+
+    # yt-dlp emits one PROGRESS line per update (see --progress-template).
+    # Everything else is kept as a short tail for error reporting, replacing
+    # the old subprocess.run stderr capture.
+    tail = []
+    timed_out = {"flag": False}
+
+    def _kill():
+        timed_out["flag"] = True
+        proc.kill()
+
+    timer = threading.Timer(300, _kill)
+    timer.start()
+    try:
+        for line in proc.stdout:
+            line = line.rstrip("\n")
+            if line.startswith("PROGRESS|"):
+                parts = line.split("|")
+                if len(parts) >= 4:
+                    job["progress"] = parts[1].strip()
+                    job["speed"] = parts[2].strip()
+                    job["eta"] = parts[3].strip()
+            elif line.strip():
+                tail.append(line.strip())
+                del tail[:-30]
+        proc.wait()
+    finally:
+        timer.cancel()
+
+    if timed_out["flag"]:
+        job["status"] = "error"
+        job["error"] = "Download timed out (5 min limit)"
+        return
+
+    if proc.returncode != 0:
+        job["status"] = "error"
+        job["error"] = tail[-1] if tail else "Download failed"
+        return
+
+    try:
         files = glob.glob(os.path.join(DOWNLOAD_DIR, f"{job_id}.*"))
         if not files:
             job["status"] = "error"
@@ -81,9 +136,6 @@ def run_download(job_id, url, format_choice, format_id):
             job["filename"] = f"{safe_title}{ext}" if safe_title else os.path.basename(chosen)
         else:
             job["filename"] = os.path.basename(chosen)
-    except subprocess.TimeoutExpired:
-        job["status"] = "error"
-        job["error"] = "Download timed out (5 min limit)"
     except Exception as e:
         job["status"] = "error"
         job["error"] = str(e)
@@ -193,6 +245,9 @@ def check_status(job_id):
         "status": job["status"],
         "error": job.get("error"),
         "filename": job.get("filename"),
+        "progress": job.get("progress", ""),
+        "speed": job.get("speed", ""),
+        "eta": job.get("eta", ""),
     })
 
 

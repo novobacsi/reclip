@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2027-01-01
+### Added
+- Live download progress on each card: percentage, speed, ETA and a progress bar.
+- `/api/status` now returns `progress`, `speed` and `eta` fields.
+
+### Changed
+- yt-dlp is now run as a streamed subprocess; the 5-minute download timeout is enforced by a timer.
+
 ## [1.1.0] - 2027-01-01
 ### Added
 - Editable filename on each card before downloading; the edited title is used as the saved file's name.
@@ -15,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial fork of ReClip (upstream commit `1d161d1`).
 
-[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/novobacsi/reclip/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/novobacsi/reclip/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/novobacsi/reclip/releases/tag/v1.0.0

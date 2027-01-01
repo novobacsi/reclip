@@ -254,6 +254,24 @@
     }
     .card-title-input:focus { border-bottom-color: var(--accent); }
 
+    /* Download progress */
+    .dl-progress-wrap { width: 100%; }
+    .progress-track {
+      width: 100%;
+      height: 4px;
+      border-radius: 3px;
+      background: var(--card-border);
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0;
+      background: var(--accent);
+      border-radius: 3px;
+      transition: width 0.4s ease;
+    }
+
     .card-actions {
       display: flex;
       gap: 6px;
@@ -457,6 +475,21 @@
       return esc(s).replace(/"/g, '&quot;');
     }
 
+    // Numeric percent out of a yt-dlp "_percent_str" like " 42.3%".
+    function pctOf(p) {
+      const m = (p || '').match(/([\d.]+)%/);
+      return m ? Math.min(100, parseFloat(m[1])) : 0;
+    }
+
+    // Human-readable "42.3% · 1.23MiB/s · ETA 00:12" from a card's progress fields.
+    function dlDetail(c) {
+      if (!c.speed) return 'Downloading…';
+      let s = (c.progress || '').trim();
+      s += (s ? ' · ' : '') + c.speed;
+      if (c.eta && c.eta !== 'Unknown') s += ' · ETA ' + c.eta;
+      return s;
+    }
+
     function friendlyError(err) {
       if (err.includes('Unsupported URL')) return 'This URL is not supported';
       if (err.includes('Video unavailable')) return 'Video is unavailable or private';
@@ -607,7 +640,10 @@
       if (c.status === 'ready') {
         actionHtml = `<button class="card-dl-btn" onclick="dlCard(${idx})">Download</button>${qualityChips}`;
       } else if (c.status === 'downloading') {
-        actionHtml = `<span class="card-status downloading"><span class="spin"></span> Downloading...</span>`;
+        actionHtml = `<div class="dl-progress-wrap">
+            <span class="card-status downloading"><span class="spin"></span> <span id="dl-detail-${idx}">${esc(dlDetail(c))}</span></span>
+            <div class="progress-track"><div class="progress-fill" id="dl-bar-${idx}" style="width:${pctOf(c.progress)}%"></div></div>
+          </div>`;
       } else if (c.status === 'done') {
         actionHtml = `<button class="card-dl-btn done" onclick="saveCard(${idx})">Save</button>
           <span class="card-status done">${esc(c.filename || '')}</span>`;
@@ -696,6 +732,17 @@
             c.status = 'error';
             c.error = data.error;
             renderCard(idx);
+          } else {
+            // Still downloading — update the meter in place (no re-render, so
+            // the spinner animation doesn't restart each tick).
+            c.progress = data.progress || '';
+            c.speed = data.speed || '';
+            c.eta = data.eta || '';
+            const detailEl = document.getElementById(`dl-detail-${idx}`);
+            const barEl = document.getElementById(`dl-bar-${idx}`);
+            if (detailEl) detailEl.textContent = dlDetail(c);
+            else renderCard(idx);
+            if (barEl) barEl.style.width = pctOf(c.progress) + '%';
           }
         } catch {
           clearInterval(iv);
