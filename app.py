@@ -1,5 +1,6 @@
 import os
 import sys
+import atexit
 import time
 import uuid
 import signal
@@ -420,6 +421,35 @@ def _download_name(title, path):
     return f"{safe}{ext}" if safe else os.path.basename(path)
 
 
+def _kill_tree(proc, sig=signal.SIGKILL):
+    """Signal yt-dlp and everything it started (ffmpeg): each job runs in its
+    own process group (start_new_session), so killing yt-dlp alone would leave
+    ffmpeg running and writing.
+
+    Works even after yt-dlp itself exited while ffmpeg lives on: the group id
+    stays reserved as long as any member is alive. Once group_done is set
+    (the output pipe closed, so every process that held it is gone) the id
+    could be reused, so then nothing is sent.
+    """
+    if proc.group_done:
+        return
+    try:
+        os.killpg(proc.pid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+@atexit.register
+def _kill_running_jobs():
+    """On a normal shutdown (Ctrl-C, gunicorn stop) don't leave downloads running:
+    in their own process groups they no longer get the terminal's signals.
+    Interrupted live recordings are finalized at the next start."""
+    for job in list(jobs.values()):
+        proc = job.get("proc")
+        if proc:
+            _kill_tree(proc, signal.SIGTERM)
+
+
 def _stop_live(job, proc):
     """Ask a live recording to stop; _run_download then finalizes the file.
 
@@ -432,7 +462,7 @@ def _stop_live(job, proc):
         return
     job["stopping"] = True
     proc.send_signal(signal.SIGINT)
-    t = threading.Timer(30, lambda: proc.poll() is None and proc.kill())
+    t = threading.Timer(30, lambda: _kill_tree(proc))
     t.daemon = True
     t.start()
 
@@ -500,7 +530,11 @@ def _run_download(job_id, url, format_choice, format_id, live=False, from_start=
             stderr=subprocess.STDOUT,
             text=True,
             bufsize=1,
+            start_new_session=True,  # own process group, see _kill_tree
         )
+        # True once the output pipe closed: yt-dlp and every process that
+        # shared its output are gone. Used instead of poll(), see _kill_tree.
+        proc.group_done = False
     except Exception as e:
         job["status"] = "error"
         job["error"] = str(e)
@@ -514,13 +548,13 @@ def _run_download(job_id, url, format_choice, format_id, live=False, from_start=
 
     def _kill():
         timed_out["flag"] = True
-        proc.kill()
+        _kill_tree(proc)
 
     job["proc"] = proc
     job["started"] = time.time()
 
     def _auto_stop():
-        if proc.poll() is None and not job.get("stopping"):
+        if not proc.group_done and not job.get("stopping"):
             job["auto_stopped"] = True  # only if this timer is what stops it
             _stop_live(job, proc)
 
@@ -546,12 +580,20 @@ def _run_download(job_id, url, format_choice, format_id, live=False, from_start=
                 tail.append(_redact_cookies(line.strip(), bool(cookies)))
                 del tail[:-30]
         proc.wait()
+        proc.group_done = True
+    except BaseException:
+        # Don't leave yt-dlp/ffmpeg running unmonitored if reading failed.
+        _kill_tree(proc)
+        proc.wait()
+        proc.group_done = True
+        raise
     finally:
         if timer:
             timer.cancel()
         job.pop("proc", None)
 
-    if timed_out["flag"]:
+    # Only a real kill counts: if yt-dlp finished just as the timer fired, keep the file.
+    if timed_out["flag"] and proc.returncode != 0:
         _remove_job_files(job_id)
         job["status"] = "error"
         job["error"] = f"Download timed out ({DOWNLOAD_TIMEOUT}s limit)"
@@ -865,7 +907,8 @@ def stop_recording(job_id):
     if not job.get("live"):
         return jsonify({"error": "Only live recordings can be stopped"}), 400
     proc = job.get("proc")
-    if not proc or proc.poll() is not None:
+    # Not proc.poll(): yt-dlp may have exited while its ffmpeg keeps recording.
+    if not proc or proc.group_done:
         return jsonify({"error": "Recording is not running"}), 400
     _stop_live(job, proc)
     return jsonify({"ok": True})
@@ -1050,6 +1093,11 @@ if RETENTION_HOURS:
 
 
 if __name__ == "__main__":
+    # Exit normally on SIGTERM / terminal hang-up so _kill_running_jobs runs
+    # (gunicorn installs its own handlers, so this is for the dev server only).
+    for _sig in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(_sig) is not signal.SIG_IGN:  # keep `nohup` working
+            signal.signal(_sig, lambda *_: sys.exit(0))
     port = int(os.environ.get("PORT", 8899))
     host = os.environ.get("HOST", "127.0.0.1")
     app.run(host=host, port=port)

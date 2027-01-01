@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2027-01-01
+### Fixed
+- A download that hit the time limit (or a recording that had to be force-stopped) could leave its ffmpeg process running: it kept writing after cleanup, and the job stayed "downloading" and held its slot until ffmpeg exited. yt-dlp and everything it starts are now stopped together, also when ReClip itself is stopped.
+- A download that finished just as its time limit hit is no longer deleted as "timed out".
+
 ## [1.7.0] - 2027-01-01
 ### Added
 - `.env.example` documenting every setting; Docker Compose (optional `env_file`) and `reclip.sh` read a `.env` file. The compose file shows how to publish on loopback only behind a reverse proxy.
@@ -111,7 +116,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial fork of ReClip (upstream commit `1d161d1`).
 
-[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/novobacsi/reclip/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/novobacsi/reclip/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/novobacsi/reclip/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/novobacsi/reclip/compare/v1.5.1...v1.5.2
