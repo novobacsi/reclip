@@ -6,6 +6,7 @@ import signal
 import glob
 import json
 import re
+import shutil
 import subprocess
 import threading
 from urllib.parse import urlparse
@@ -568,6 +569,17 @@ def download_file(job_id):
     if not job or job["status"] != "done":
         return jsonify({"error": "File not ready"}), 404
     return send_file(job["file"], as_attachment=True, download_name=job["filename"])
+
+
+@app.route("/health")
+def health():
+    """Liveness/readiness for Docker and monitors: 200 if downloads can work, else 503."""
+    problems = [f"{tool} not found" for tool in ("yt-dlp", "ffmpeg") if not shutil.which(tool)]
+    if not os.access(DOWNLOAD_DIR, os.W_OK | os.X_OK):
+        problems.append("download folder not writable")
+    if problems:
+        return jsonify({"status": "error", "version": APP_VERSION, "problems": problems}), 503
+    return jsonify({"status": "ok", "version": APP_VERSION})
 
 
 if __name__ == "__main__":

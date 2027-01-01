@@ -24,5 +24,10 @@ ENV PATH=/home/reclip/.local/bin:$PATH
 
 EXPOSE 8899
 
+# start-period covers the yt-dlp update the entrypoint runs before gunicorn starts.
+# The port must match gunicorn's -b in CMD.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8899/health', timeout=4)"
+
 ENTRYPOINT ["sh", "/app/docker-entrypoint.sh"]
 CMD ["gunicorn", "-b", "0.0.0.0:8899", "-w", "1", "--threads", "4", "--timeout", "600", "--access-logfile", "-", "app:app"]

@@ -33,6 +33,7 @@ Request flow, all driven by the frontend calling JSON endpoints in `app.py`:
 5. **`GET /api/file/<job_id>`** — serves the finished file with the sanitized title as the download name.
 6. **`POST /api/stop/<job_id>`** — stops a running live recording (rejected for non-live jobs).
 7. **`GET /api/slots`** — server-wide load (`max`, `active`, `queued`, `live`), shown as the dot indicator under the URL box; refreshed every 10s.
+8. **`GET /health`** — `200 {"status":"ok","version":…}` if yt-dlp and ffmpeg are on `PATH` and the download folder is writable, else `503` with `problems`. Used by the Dockerfile `HEALTHCHECK`; keep it cheap (no subprocesses).
 
 Key design points to preserve when editing:
 

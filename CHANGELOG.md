@@ -6,10 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.6.0] - 2027-01-01
 ### Added
 - `RECLIP_TIMEOUT` sets the per-download time limit in seconds (default 300, `0` = no limit).
 - `RECLIP_MAX_LIVE_DURATION` limits live recordings (default 8 hours, `0` = no limit); at the limit the recording is stopped and saved like a manual Stop, and the card notes it.
 - The running version is shown in the page footer, linking to this changelog (read from the new `VERSION` file).
+- `GET /health` endpoint and a Docker `HEALTHCHECK`: reports whether yt-dlp, ffmpeg and the download folder are usable.
 
 ### Changed
 - A download that hits the time limit now says so, including the limit, instead of "Request timed out — try again".
@@ -90,7 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial fork of ReClip (upstream commit `1d161d1`).
 
-[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/novobacsi/reclip/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/novobacsi/reclip/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/novobacsi/reclip/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/novobacsi/reclip/compare/v1.4.0...v1.5.0
