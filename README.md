@@ -1,48 +1,83 @@
 # ReClip
 
-A self-hosted, open-source video and audio downloader with a clean web UI. Paste links from YouTube, TikTok, Instagram, Twitter/X, and 1000+ other sites — download as MP4 or MP3.
+A self-hosted, open-source video and audio downloader with a clean web UI. Paste links from YouTube, TikTok, Instagram, Twitter/X, and 1000+ other sites — download as MP4 or MP3, or record live streams.
+
+Fork of [averygan/reclip](https://github.com/averygan/reclip) with download progress, live stream recording, and download queueing. See the [changelog](CHANGELOG.md) for what's new.
 
 ![Python](https://img.shields.io/badge/python-3.8+-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-https://github.com/user-attachments/assets/419d3e50-c933-444b-8cab-a9724986ba05
-
-![ReClip MP3 Mode](assets/preview-mp3.png)
+![ReClip](assets/preview.png)
 
 ## Features
 
 - Download videos from 1000+ supported sites (via [yt-dlp](https://github.com/yt-dlp/yt-dlp))
 - MP4 video or MP3 audio extraction
 - Quality/resolution picker
-- Bulk downloads — paste multiple URLs at once
-- Automatic URL deduplication
+- Bulk downloads — paste multiple URLs at once, with automatic deduplication
+- YouTube playlists are expanded into individual videos
+- Editable filename before downloading
+- Live progress: percentage, speed, ETA and a progress bar
+- Live stream recording — record from now or from the start of the stream, stop whenever you like
+- Download queue: a server-wide limit on concurrent downloads, with your place in line and a load indicator
+- yt-dlp updates itself on startup, so broken site extractors get fixed automatically
 - Clean, responsive UI — no frameworks, no build step
-- Single Python file backend (~150 lines)
 
 ## Quick Start
 
 ```bash
 brew install yt-dlp ffmpeg    # or apt install ffmpeg && pip install yt-dlp
-git clone https://github.com/averygan/reclip.git
+git clone https://github.com/novobacsi/reclip.git
 cd reclip
 ./reclip.sh
 ```
 
 Open **http://localhost:8899**.
 
-Or with Docker:
+Or with Docker Compose (downloads are kept in a named volume):
+
+```bash
+docker compose up --build -d
+```
+
+Or a one-off container:
 
 ```bash
 docker build -t reclip . && docker run -p 8899:8899 reclip
 ```
+
+## Configuration
+
+Set these environment variables before starting ReClip:
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `8899` | Port to listen on. |
+| `HOST` | `127.0.0.1` | Address to bind when running `app.py` / `reclip.sh`. Set to `0.0.0.0` to reach ReClip from other devices on your network. Docker always binds `0.0.0.0`. |
+| `RECLIP_MAX_DOWNLOADS` | `4` | Maximum concurrent downloads across all users. Extra downloads wait in line. Live recordings don't count. |
+| `RECLIP_NO_UPDATE` | unset | Set to `1` to skip the automatic yt-dlp update on startup. |
 
 ## Usage
 
 1. Paste one or more video URLs into the input box
 2. Choose **MP4** (video) or **MP3** (audio)
 3. Click **Fetch** to load video info and thumbnails
-4. Select quality/resolution if available
+4. Optionally edit the filename and pick a quality/resolution
 5. Click **Download** on individual videos, or **Download All**
+
+Each card shows its progress while downloading, and the file is saved automatically when it's done. Each browser tab runs up to 2 downloads at once; when the server is busy, a card shows its place in line.
+
+![Download in progress](assets/preview-progress.png)
+
+### Recording a live stream
+
+Paste the URL of a stream that is live right now (a channel's `/live` URL works too). The card gets a **LIVE** badge and a **Record** button. Turn on **From start** to record from the beginning of the stream instead of from now.
+
+![Live stream ready to record](assets/preview-live-ready.png)
+
+While recording, the card shows the elapsed time and size. Click **Stop** to finish — ReClip finalizes the recording into a playable file and saves it. Recordings have no time limit and don't count against the download limit.
+
+![Recording a live stream](assets/preview-live.png)
 
 ## Supported Sites
 
@@ -50,12 +85,14 @@ Anything [yt-dlp supports](https://github.com/yt-dlp/yt-dlp/blob/master/supporte
 
 YouTube, TikTok, Instagram, Twitter/X, Reddit, Facebook, Vimeo, Twitch, Dailymotion, SoundCloud, Loom, Streamable, Pinterest, Tumblr, Threads, LinkedIn, and many more.
 
+If a site suddenly stops working, it's usually fixed by a newer yt-dlp — restart ReClip to update it.
+
 ## Stack
 
-- **Backend:** Python + Flask (~150 lines)
+- **Backend:** Python + Flask, single file
 - **Frontend:** Vanilla HTML/CSS/JS (single file, no build step)
-- **Download engine:** [yt-dlp](https://github.com/yt-dlp/yt-dlp) + [ffmpeg](https://ffmpeg.org/)
-- **Dependencies:** 2 (Flask, yt-dlp)
+- **Download engine:** [yt-dlp](https://github.com/yt-dlp/yt-dlp) + [ffmpeg](https://ffmpeg.org/) (both must be installed)
+- **Python dependencies:** 2 (Flask, yt-dlp)
 
 ## Disclaimer
 

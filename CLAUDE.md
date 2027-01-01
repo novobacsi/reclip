@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-ReClip is a self-hosted video/audio downloader: a thin Flask wrapper around the `yt-dlp` CLI with a single-page vanilla-JS frontend. It can also record live streams. The entire backend is `app.py` (~500 lines); the entire frontend is `templates/index.html` (HTML + CSS + JS in one file, no build step).
+ReClip is a self-hosted video/audio downloader: a thin Flask wrapper around the `yt-dlp` CLI with a single-page vanilla-JS frontend. It can also record live streams. The entire backend is `app.py`; the entire frontend is `templates/index.html` (HTML + CSS + JS in one file, no build step).
 
 ## Running
 

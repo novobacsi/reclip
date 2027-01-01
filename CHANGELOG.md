@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2027-01-01
+### Changed
+- README rewritten for the current features: configuration table, live recording guide, Docker Compose instructions, and this fork's clone URL.
+- New screenshots of the current UI.
+
+### Removed
+- Outdated demo video and screenshot from the original UI.
+- Line counts from the README and `CLAUDE.md`.
+
 ## [1.5.0] - 2027-01-01
 ### Added
 - Live stream recording: live videos show a LIVE badge and a "Record" button, with an optional "From start" mode (`--live-from-start`).
@@ -61,7 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial fork of ReClip (upstream commit `1d161d1`).
 
-[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/novobacsi/reclip/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/novobacsi/reclip/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/novobacsi/reclip/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/novobacsi/reclip/compare/v1.2.1...v1.3.0
