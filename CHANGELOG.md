@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2027-01-01
+### Added
+- Client-side download queue: at most 2 downloads run at once per browser tab; the rest show as "Queued…".
+
+### Changed
+- "Download All" queues every ready card and runs them in parallel (up to the limit) instead of one after another.
+
 ## [1.2.1] - 2027-01-01
 ### Added
 - yt-dlp's last output lines are logged to stderr when a download fails.
@@ -33,7 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial fork of ReClip (upstream commit `1d161d1`).
 
-[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/novobacsi/reclip/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/novobacsi/reclip/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/novobacsi/reclip/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/novobacsi/reclip/compare/v1.0.0...v1.1.0

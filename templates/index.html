@@ -447,6 +447,35 @@
     let currentFormat = 'video';
     let cardData = [];
 
+    // Cap concurrent downloads: every download goes through this queue, so no
+    // more than MAX_CONCURRENT run at once — the rest wait in the 'queued' state.
+    const MAX_CONCURRENT = 2;
+    const downloadQueue = [];
+    let activeDownloads = 0;
+
+    function enqueueDownload(idx) {
+      const c = cardData[idx];
+      c.status = 'queued';
+      c.error = null;
+      renderCard(idx);
+      return new Promise(resolve => {
+        downloadQueue.push({ idx, resolve });
+        pumpQueue();
+      });
+    }
+
+    function pumpQueue() {
+      while (activeDownloads < MAX_CONCURRENT && downloadQueue.length) {
+        const { idx, resolve } = downloadQueue.shift();
+        activeDownloads++;
+        dlCard(idx).finally(() => {
+          activeDownloads--;
+          resolve();
+          pumpQueue();
+        });
+      }
+    }
+
     function setFormat(btn) {
       document.querySelectorAll('.pill').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
@@ -638,7 +667,9 @@
 
       let actionHtml = '';
       if (c.status === 'ready') {
-        actionHtml = `<button class="card-dl-btn" onclick="dlCard(${idx})">Download</button>${qualityChips}`;
+        actionHtml = `<button class="card-dl-btn" onclick="enqueueDownload(${idx})">Download</button>${qualityChips}`;
+      } else if (c.status === 'queued') {
+        actionHtml = `<span class="card-status">Queued…</span>`;
       } else if (c.status === 'downloading') {
         actionHtml = `<div class="dl-progress-wrap">
             <span class="card-status downloading"><span class="spin"></span> <span id="dl-detail-${idx}">${esc(dlDetail(c))}</span></span>
@@ -648,7 +679,7 @@
         actionHtml = `<button class="card-dl-btn done" onclick="saveCard(${idx})">Save</button>
           <span class="card-status done">${esc(c.filename || '')}</span>`;
       } else if (c.status === 'error') {
-        actionHtml = `<button class="card-dl-btn" onclick="dlCard(${idx})">Retry</button>
+        actionHtml = `<button class="card-dl-btn" onclick="enqueueDownload(${idx})">Retry</button>
           <span class="card-status error">${esc(friendlyError(c.error || 'Download failed'))}</span>`;
       }
 
@@ -707,7 +738,7 @@
           return;
         }
         c.jobId = data.job_id;
-        pollCard(idx);
+        await pollCard(idx);
       } catch (err) {
         c.status = 'error';
         c.error = err.message;
@@ -716,6 +747,7 @@
     }
 
     function pollCard(idx) {
+      return new Promise(resolve => {
       const c = cardData[idx];
       const iv = setInterval(async () => {
         try {
@@ -727,11 +759,13 @@
             c.filename = data.filename;
             renderCard(idx);
             saveCard(idx);
+            resolve();
           } else if (data.status === 'error') {
             clearInterval(iv);
             c.status = 'error';
             c.error = data.error;
             renderCard(idx);
+            resolve();
           } else {
             // Still downloading — update the meter in place (no re-render, so
             // the spinner animation doesn't restart each tick).
@@ -749,8 +783,10 @@
           c.status = 'error';
           c.error = 'Lost connection to server';
           renderCard(idx);
+          resolve();
         }
       }, 1000);
+      });
     }
 
     function saveCard(idx) {
@@ -766,11 +802,13 @@
       const btn = document.querySelector('.dl-all-btn');
       if (btn) { btn.disabled = true; btn.textContent = 'Downloading...'; }
 
+      const pending = [];
       for (let i = 0; i < cardData.length; i++) {
         if (cardData[i].status === 'ready') {
-          await dlCard(i);
+          pending.push(enqueueDownload(i));
         }
       }
+      await Promise.all(pending);
 
       if (btn) { btn.disabled = false; btn.textContent = 'Download All'; }
     }
