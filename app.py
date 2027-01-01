@@ -1,6 +1,8 @@
 import os
 import sys
+import time
 import uuid
+import signal
 import glob
 import json
 import subprocess
@@ -13,8 +15,9 @@ os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 jobs = {}
 
-# Server-wide cap on concurrent downloads, shared by all users.
-# Extra jobs wait in FIFO order in the "queued" state.
+# Server-wide cap on concurrent (non-live) downloads, shared by all users.
+# Extra jobs wait in FIFO order in the "queued" state. Live recordings are
+# exempt: they can't wait (the stream moves on) and may run for hours.
 MAX_DOWNLOADS = max(1, int(os.environ.get("RECLIP_MAX_DOWNLOADS", "4")))
 _slots = threading.Condition()
 _active = set()    # job_ids currently holding a slot
@@ -89,16 +92,59 @@ def _log_failure(job_id, returncode, tail, note):
         print(f"[reclip] job {job_id}:   {line}", file=sys.stderr, flush=True)
 
 
-def run_download(job_id, url, format_choice, format_id):
+def _salvage_live(job_id, format_choice):
+    """Build a proper file from what a stopped live recording left behind.
+
+    Stopping a live recording interrupts yt-dlp before its post-processing
+    runs, so it leaves either an MPEG-TS stream named ``<job_id>.mp4`` (the
+    ffmpeg live downloader) or separate ``.part`` streams (--live-from-start),
+    without the merge / mp4 fixup / mp3 conversion. Remux with ffmpeg.
+    Returns the output path, or None if there was nothing usable.
+    """
+    final = os.path.join(DOWNLOAD_DIR, f"{job_id}.mp4")
+    if os.path.exists(final) and os.path.getsize(final) > 0:
+        inputs = [final]
+    else:
+        inputs = [
+            f for f in _job_files(job_id)
+            if os.path.getsize(f) > 0 and not f.endswith((".ytdl", ".json"))
+        ]
+    if not inputs:
+        return None
+    audio = format_choice == "audio"
+    out = os.path.join(DOWNLOAD_DIR, f"{job_id}.live.{'mp3' if audio else 'mp4'}")
+    cmd = ["ffmpeg", "-y", "-loglevel", "error"]
+    for f in inputs:
+        cmd += ["-i", f]
+    if audio:
+        cmd += ["-vn", "-c:a", "libmp3lame", "-q:a", "2"]
+    else:
+        for i in range(len(inputs)):
+            cmd += ["-map", str(i)]
+        cmd += ["-c", "copy", "-movflags", "+faststart"]
+    cmd.append(out)
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        return None
+    if r.returncode != 0 or not os.path.exists(out) or os.path.getsize(out) == 0:
+        return None
+    return out
+
+
+def run_download(job_id, url, format_choice, format_id, live=False, from_start=False, height=None):
+    if live:
+        _run_download(job_id, url, format_choice, format_id, live, from_start, height)
+        return
     _acquire_slot(job_id)
     try:
         jobs[job_id]["status"] = "downloading"
-        _run_download(job_id, url, format_choice, format_id)
+        _run_download(job_id, url, format_choice, format_id, live, from_start, height)
     finally:
         _release_slot(job_id)
 
 
-def _run_download(job_id, url, format_choice, format_id):
+def _run_download(job_id, url, format_choice, format_id, live=False, from_start=False, height=None):
     job = jobs[job_id]
     out_template = os.path.join(DOWNLOAD_DIR, f"{job_id}.%(ext)s")
 
@@ -109,8 +155,18 @@ def _run_download(job_id, url, format_choice, format_id):
         "-o", out_template,
     ]
 
+    if live and from_start:
+        cmd.append("--live-from-start")
+
     if format_choice == "audio":
         cmd += ["-x", "--audio-format", "mp3"]
+    elif live and height:
+        # Live format IDs differ between the HLS (from now) and DASH
+        # (--live-from-start) manifests, and HLS live formats are muxed, so
+        # select by height rather than by the format_id /api/info returned.
+        h = int(height)
+        cmd += ["-f", f"bv*[height<={h}]+ba/b[height<={h}]/bv*+ba/b",
+                "--merge-output-format", "mp4"]
     elif format_id:
         cmd += ["-f", f"{format_id}+bestaudio/best", "--merge-output-format", "mp4"]
     else:
@@ -146,8 +202,14 @@ def _run_download(job_id, url, format_choice, format_id):
         timed_out["flag"] = True
         proc.kill()
 
-    timer = threading.Timer(300, _kill)
-    timer.start()
+    job["proc"] = proc
+    job["started"] = time.time()
+
+    # Live recordings run until the stream ends or the user stops them,
+    # so they get no timeout.
+    timer = None if live else threading.Timer(300, _kill)
+    if timer:
+        timer.start()
     try:
         for line in proc.stdout:
             line = line.rstrip("\n")
@@ -162,7 +224,9 @@ def _run_download(job_id, url, format_choice, format_id):
                 del tail[:-30]
         proc.wait()
     finally:
-        timer.cancel()
+        if timer:
+            timer.cancel()
+        job.pop("proc", None)
 
     if timed_out["flag"]:
         _remove_job_files(job_id)
@@ -170,13 +234,37 @@ def _run_download(job_id, url, format_choice, format_id):
         job["error"] = "Download timed out (5 min limit)"
         return
 
-    if proc.returncode != 0:
-        # yt-dlp can exit non-zero even after writing the final file. Never
-        # throw away a finished file just because of the exit code.
+    salvaged = None
+    if job.get("stopping"):
+        # User stopped a live recording; yt-dlp's exit code is meaningless
+        # here. Unless it already produced the final mp3, remux what it left.
+        if not (format_choice == "audio"
+                and os.path.exists(os.path.join(DOWNLOAD_DIR, f"{job_id}.mp3"))):
+            job["status"] = "finalizing"
+            salvaged = _salvage_live(job_id, format_choice)
+            if not salvaged:
+                # Keep whatever is on disk so it can be recovered by hand.
+                _log_failure(job_id, proc.returncode, tail, "stop: remux failed, files kept")
+                job["status"] = "error"
+                job["error"] = "Recording stopped but could not be finalized (files kept on server)"
+                return
+    elif proc.returncode != 0:
+        # yt-dlp can exit non-zero even after writing the final file (e.g. a
+        # live stream ending with missing fragments). Never throw away a
+        # finished file, or a live recording, just because of the exit code.
         ext = "mp3" if format_choice == "audio" else "mp4"
         final = os.path.join(DOWNLOAD_DIR, f"{job_id}.{ext}")
         has_final = os.path.exists(final) and os.path.getsize(final) > 0
-        if has_final:
+        if live:
+            job["status"] = "finalizing"
+            salvaged = _salvage_live(job_id, format_choice)
+            if not salvaged and not has_final:
+                _log_failure(job_id, proc.returncode, tail, "live: remux failed, files kept")
+                job["status"] = "error"
+                job["error"] = _error_line(tail) or "Recording failed (files kept on server)"
+                return
+            _log_failure(job_id, proc.returncode, tail, "live: recovered output")
+        elif has_final:
             _log_failure(job_id, proc.returncode, tail, "final file present, treating as success")
         else:
             _log_failure(job_id, proc.returncode, tail, "download failed")
@@ -193,7 +281,9 @@ def _run_download(job_id, url, format_choice, format_id):
             return
 
         exact = os.path.join(DOWNLOAD_DIR, f"{job_id}.{'mp3' if format_choice == 'audio' else 'mp4'}")
-        if exact in files:
+        if salvaged:
+            chosen = salvaged
+        elif exact in files:
             chosen = exact
         elif format_choice == "audio":
             target = [f for f in files if f.endswith(".mp3")]
@@ -268,6 +358,7 @@ def get_info():
             "duration": info.get("duration"),
             "uploader": info.get("uploader", ""),
             "formats": formats,
+            "is_live": bool(info.get("is_live")) or info.get("live_status") == "is_live",
         })
     except subprocess.TimeoutExpired:
         return jsonify({"error": "Timed out fetching video info"}), 400
@@ -305,14 +396,29 @@ def start_download():
     format_choice = data.get("format", "video")
     format_id = data.get("format_id")
     title = data.get("title", "")
+    live = bool(data.get("live"))
+    from_start = bool(data.get("from_start"))
+    height = data.get("height")
+    if height is not None:
+        try:
+            height = int(height)
+        except (TypeError, ValueError):
+            height = None
 
     if not url:
         return jsonify({"error": "No URL provided"}), 400
 
     job_id = uuid.uuid4().hex[:10]
-    jobs[job_id] = {"status": "queued", "url": url, "title": title}
+    jobs[job_id] = {
+        "status": "downloading" if live else "queued",
+        "url": url, "title": title, "live": live,
+    }
 
-    thread = threading.Thread(target=run_download, args=(job_id, url, format_choice, format_id))
+    thread = threading.Thread(
+        target=run_download,
+        args=(job_id, url, format_choice, format_id),
+        kwargs={"live": live, "from_start": from_start, "height": height},
+    )
     thread.daemon = True
     thread.start()
 
@@ -331,9 +437,22 @@ def check_status(job_id):
         "progress": job.get("progress", ""),
         "speed": job.get("speed", ""),
         "eta": job.get("eta", ""),
+        "live": job.get("live", False),
+        "stopping": job.get("stopping", False),
     }
     if job["status"] == "queued":
         resp["queue_position"] = _queue_position(job_id)
+    if job.get("live") and job["status"] == "downloading":
+        # A live stream has no total size, so report elapsed time and bytes
+        # on disk instead of a percentage.
+        size = 0
+        for f in _job_files(job_id):
+            try:
+                size += os.path.getsize(f)
+            except OSError:
+                pass
+        resp["elapsed"] = int(time.time() - job.get("started", time.time()))
+        resp["bytes"] = size
     return jsonify(resp)
 
 
@@ -341,7 +460,31 @@ def check_status(job_id):
 def slots():
     with _slots:
         active, queued = len(_active), len(_waiting)
-    return jsonify({"max": MAX_DOWNLOADS, "active": active, "queued": queued})
+    live = sum(1 for j in list(jobs.values())
+               if j.get("live") and j.get("status") in ("downloading", "finalizing"))
+    return jsonify({"max": MAX_DOWNLOADS, "active": active, "queued": queued, "live": live})
+
+
+@app.route("/api/stop/<job_id>", methods=["POST"])
+def stop_recording(job_id):
+    job = jobs.get(job_id)
+    if not job:
+        return jsonify({"error": "Job not found"}), 404
+    if not job.get("live"):
+        return jsonify({"error": "Only live recordings can be stopped"}), 400
+    proc = job.get("proc")
+    if not proc or proc.poll() is not None:
+        return jsonify({"error": "Recording is not running"}), 400
+    job["stopping"] = True
+    # SIGINT (not SIGKILL) lets yt-dlp tell ffmpeg to quit cleanly, so the
+    # recorded file is finalized and playable.
+    proc.send_signal(signal.SIGINT)
+    # If yt-dlp hangs on shutdown, kill it; run_download then remuxes the
+    # .part files it left.
+    t = threading.Timer(30, lambda: proc.poll() is None and proc.kill())
+    t.daemon = True
+    t.start()
+    return jsonify({"ok": True})
 
 
 @app.route("/api/file/<job_id>")

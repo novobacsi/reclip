@@ -329,6 +329,31 @@
     .slot-dot.on { background: var(--accent); border-color: var(--accent); }
     .server-load.full .slot-dot.on { background: var(--error); border-color: var(--error); }
 
+    /* Live streams */
+    .live-badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--error);
+      color: #fff;
+      font-size: 0.6rem;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      vertical-align: 1px;
+    }
+    .rec-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--error);
+      margin-right: 2px;
+      animation: rec-blink 1.2s ease-in-out infinite;
+    }
+    @keyframes rec-blink { 50% { opacity: 0.25; } }
+    .card-dl-btn.stop { background: var(--error); color: #fff; margin-right: 6px; }
+    .live-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+
     .q-chip {
       padding: 4px 10px;
       border: 1.5px solid var(--card-border);
@@ -480,6 +505,9 @@
 
     function enqueueDownload(idx) {
       const c = cardData[idx];
+      // Live recordings run until stopped, so they bypass the queue instead
+      // of holding one of the MAX_CONCURRENT slots indefinitely.
+      if (c.isLive) return dlCard(idx);
       c.status = 'queued';
       c.error = null;
       renderCard(idx);
@@ -545,6 +573,26 @@
       s += (s ? ' · ' : '') + c.speed;
       if (c.eta && c.eta !== 'Unknown') s += ' · ETA ' + c.eta;
       return s;
+    }
+
+    function fmtBytes(n) {
+      if (!n) return '0 B';
+      const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+      const i = Math.min(u.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+      return (n / Math.pow(1024, i)).toFixed(i ? 1 : 0) + ' ' + u[i];
+    }
+
+    function fmtElapsed(s) {
+      s = Math.max(0, Math.floor(s || 0));
+      const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+      const mm = String(m).padStart(h ? 2 : 1, '0'), ss = String(sec).padStart(2, '0');
+      return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+    }
+
+    // "REC 12:34 · 45.2 MiB" for an in-progress live recording.
+    function liveDetail(c) {
+      if (c.stopping) return 'Stopping…';
+      return `REC ${fmtElapsed(c.elapsed)} · ${fmtBytes(c.bytes)}`;
     }
 
     function friendlyError(err) {
@@ -616,6 +664,8 @@
               uploader: data.uploader || '',
               formats: data.formats || [],
               selectedFormatId: data.formats?.[0]?.id || null,
+              isLive: !!data.is_live,
+              fromStart: false,
             };
           }
         } catch (err) {
@@ -693,9 +743,21 @@
         ).join('');
       }
 
+      let liveChip = '';
+      if (c.isLive) {
+        liveChip = `<button class="q-chip${c.fromStart ? ' active' : ''}" onclick="toggleFromStart(${idx})" title="Record from the beginning of the stream instead of from now">From start</button>`;
+      }
+
       let actionHtml = '';
       if (c.status === 'ready') {
-        actionHtml = `<button class="card-dl-btn" onclick="enqueueDownload(${idx})">Download</button>${qualityChips}`;
+        actionHtml = `<button class="card-dl-btn" onclick="enqueueDownload(${idx})">${c.isLive ? 'Record' : 'Download'}</button>${liveChip}${qualityChips}`;
+      } else if (c.status === 'downloading' && c.isLive) {
+        actionHtml = `<div class="live-actions">
+            <button class="card-dl-btn stop" id="dl-stop-${idx}" onclick="stopCard(${idx})"${c.stopping ? ' disabled' : ''}>Stop</button>
+            <span class="card-status downloading"><span class="rec-dot"></span> <span id="dl-detail-${idx}">${esc(liveDetail(c))}</span></span>
+          </div>`;
+      } else if (c.status === 'finalizing') {
+        actionHtml = `<span class="card-status downloading"><span class="spin"></span> Finalizing recording…</span>`;
       } else if (c.status === 'queued') {
         actionHtml = `<span class="card-status">Queued…</span>`;
       } else if (c.status === 'downloading') {
@@ -719,7 +781,7 @@
         <div class="card-thumb">${thumbHtml}</div>
         <div class="card-body">
           ${titleHtml}
-          <div class="card-meta">${esc(c.uploader)}${c.duration ? ' · ' + fmtDur(c.duration) : ''}</div>
+          <div class="card-meta">${c.isLive ? '<span class="live-badge">LIVE</span> ' : ''}${esc(c.uploader)}${c.duration ? ' · ' + fmtDur(c.duration) : ''}</div>
           <div class="card-actions">${actionHtml}</div>
         </div>
       `;
@@ -736,6 +798,29 @@
       document.getElementById('cards').appendChild(bar);
     }
 
+    function toggleFromStart(idx) {
+      cardData[idx].fromStart = !cardData[idx].fromStart;
+      renderCard(idx);
+    }
+
+    async function stopCard(idx) {
+      const c = cardData[idx];
+      if (!c.jobId || c.stopping) return;
+      c.stopping = true;
+      renderCard(idx);
+      try {
+        const res = await fetch(`/api/stop/${c.jobId}`, { method: 'POST' });
+        const data = await res.json();
+        if (data.error) {
+          c.stopping = false;
+          renderCard(idx);
+        }
+      } catch {
+        c.stopping = false;
+        renderCard(idx);
+      }
+    }
+
     function pickFormat(idx, formatId) {
       cardData[idx].selectedFormatId = formatId;
       renderCard(idx);
@@ -745,10 +830,14 @@
       const c = cardData[idx];
       c.status = 'downloading';
       c.error = null;
+      c.stopping = false;
       c.serverQueued = false;
       c.queuePos = null;
+      c.elapsed = 0;
+      c.bytes = 0;
       renderCard(idx);
 
+      const fmt = (c.formats || []).find(f => f.id === c.selectedFormatId);
       try {
         const res = await fetch('/api/download', {
           method: 'POST',
@@ -758,6 +847,9 @@
             format: currentFormat,
             format_id: c.selectedFormatId,
             title: c.title || '',
+            live: !!c.isLive,
+            from_start: !!(c.isLive && c.fromStart),
+            height: fmt ? fmt.height : null,
           }),
         });
         const data = await res.json();
@@ -803,6 +895,19 @@
             const detailEl = document.getElementById(`dl-detail-${idx}`);
             if (detailEl) detailEl.textContent = dlDetail(c);
             else renderCard(idx);
+          } else if (data.status === 'finalizing') {
+            if (c.status !== 'finalizing') {
+              c.status = 'finalizing';
+              renderCard(idx);
+            }
+          } else if (c.isLive) {
+            c.elapsed = data.elapsed || 0;
+            c.bytes = data.bytes || 0;
+            const wasStopping = c.stopping;
+            c.stopping = c.stopping || !!data.stopping;
+            const detailEl = document.getElementById(`dl-detail-${idx}`);
+            if (detailEl && wasStopping === c.stopping) detailEl.textContent = liveDetail(c);
+            else renderCard(idx);
           } else {
             // Still downloading — update the meter in place (no re-render, so
             // the spinner animation doesn't restart each tick).
@@ -836,7 +941,7 @@
       a.click();
     }
 
-    // Server-wide slot indicator: "● ● ● ○  3/4 downloading · 2 waiting".
+    // Server-wide slot indicator: "● ● ● ○  3/4 downloading · 2 waiting · 1 live".
     // Shared by all users of this server, refreshed every 10 seconds.
     async function refreshServerLoad() {
       if (document.hidden) return;
@@ -848,6 +953,7 @@
           `<span class="slot-dot${i < d.active ? ' on' : ''}"></span>`).join('');
         let text = `${d.active}/${d.max} downloading`;
         if (d.queued) text += ` · ${d.queued} waiting`;
+        if (d.live) text += ` · ${d.live} live`;
         el.className = 'server-load' + (d.active >= d.max ? ' full' : '');
         el.title = 'Downloads running on this server, across all users';
         el.innerHTML = `<span>Server</span><span class="slot-dots">${dots}</span><span>${esc(text)}</span>`;

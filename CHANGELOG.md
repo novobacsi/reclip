@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2027-01-01
+### Added
+- Live stream recording: live videos show a LIVE badge and a "Record" button, with an optional "From start" mode (`--live-from-start`).
+- While recording, cards show elapsed time and size on disk, and a "Stop" button (`POST /api/stop/<job_id>`).
+- Stopped or interrupted recordings are remuxed with ffmpeg into a playable mp4/mp3; if that fails, the raw files are kept on the server for manual recovery.
+- `/api/info` returns `is_live`; `/api/slots` reports the number of running live recordings.
+- `CLAUDE.md` with architecture notes for developers.
+
+### Changed
+- Live recordings bypass both download limits and have no timeout.
+- Live quality is selected by resolution height instead of format ID.
+
 ## [1.4.0] - 2027-01-01
 ### Added
 - Server-wide cap on concurrent downloads across all users, set with `RECLIP_MAX_DOWNLOADS` (default 4); extra jobs wait in FIFO order.
@@ -49,7 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial fork of ReClip (upstream commit `1d161d1`).
 
-[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/novobacsi/reclip/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/novobacsi/reclip/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/novobacsi/reclip/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/novobacsi/reclip/compare/v1.2.0...v1.2.1
