@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.2] - 2027-01-01
+### Fixed
+- A title containing control characters (e.g. a newline) no longer makes the finished file impossible to download.
+- An out-of-range `height` (e.g. `1e400`) no longer causes a server error.
+- Playlist entries that aren't http(s) URLs are skipped instead of showing up as failed cards.
+
+### Security
+- URLs sent to `/api/info`, `/api/playlist` and `/api/download` must be http(s) URLs and are passed to yt-dlp after `--`, so a crafted value (e.g. `--load-info-json=…`) can no longer be interpreted as a yt-dlp option.
+- `/api/download` rejects unknown `format` values and malformed `format_id`s; malformed JSON bodies return 400 instead of a server error.
+
 ## [1.5.1] - 2027-01-01
 ### Changed
 - README rewritten for the current features: configuration table, live recording guide, Docker Compose instructions, and this fork's clone URL.
@@ -70,7 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial fork of ReClip (upstream commit `1d161d1`).
 
-[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.5.2...HEAD
+[1.5.2]: https://github.com/novobacsi/reclip/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/novobacsi/reclip/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/novobacsi/reclip/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/novobacsi/reclip/compare/v1.3.0...v1.4.0

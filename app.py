@@ -5,8 +5,10 @@ import uuid
 import signal
 import glob
 import json
+import re
 import subprocess
 import threading
+from urllib.parse import urlparse
 from flask import Flask, request, jsonify, send_file, render_template
 
 app = Flask(__name__)
@@ -46,6 +48,38 @@ def _queue_position(job_id):
             return _waiting.index(job_id) + 1
         except ValueError:
             return None
+
+
+# yt-dlp format IDs (e.g. "137", "hls-1080p", "dash-video=1234"). yt-dlp
+# itself replaces format-spec syntax (/ + , [ ] ( ) whitespace) in IDs, so
+# rejecting those keeps a client from passing a custom format spec.
+FORMAT_ID_RE = re.compile(r"[\w.=:-]+")
+
+
+def _validate_url(url):
+    """Return the stripped URL if it is an http(s) URL with a host, else None.
+
+    The URL is passed to yt-dlp as a command-line argument, so anything else
+    (in particular a value starting with "-") must be rejected before it can
+    be parsed as a yt-dlp option.
+    """
+    if not isinstance(url, str):
+        return None
+    url = url.strip()
+    if not url:
+        return None
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return None
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return None
+    return url
+
+
+def _request_data():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
 
 
 def parse_ytdlp_json(stdout):
@@ -172,7 +206,8 @@ def _run_download(job_id, url, format_choice, format_id, live=False, from_start=
     else:
         cmd += ["-f", "bestvideo+bestaudio/best", "--merge-output-format", "mp4"]
 
-    cmd.append(url)
+    # "--" ends option parsing, so the URL can never be read as an option.
+    cmd += ["--", url]
 
     # Live progress fields, polled by /api/status.
     job["progress"] = ""
@@ -305,7 +340,7 @@ def _run_download(job_id, url, format_choice, format_id, live=False, from_start=
         title = job.get("title", "").strip()
         # Sanitize title for filename
         if title:
-            safe_title = "".join(c for c in title if c not in r'\/:*?"<>|').strip()[:100].strip()
+            safe_title = "".join(c for c in title if c not in r'\/:*?"<>|' and c.isprintable()).strip()[:100].strip()
             job["filename"] = f"{safe_title}{ext}" if safe_title else os.path.basename(chosen)
         else:
             job["filename"] = os.path.basename(chosen)
@@ -321,12 +356,11 @@ def index():
 
 @app.route("/api/info", methods=["POST"])
 def get_info():
-    data = request.json
-    url = data.get("url", "").strip()
+    url = _validate_url(_request_data().get("url"))
     if not url:
-        return jsonify({"error": "No URL provided"}), 400
+        return jsonify({"error": "A valid http(s) URL is required"}), 400
 
-    cmd = ["yt-dlp", "--no-playlist", "-j", url]
+    cmd = ["yt-dlp", "--no-playlist", "-j", "--", url]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         if result.returncode != 0:
@@ -368,12 +402,11 @@ def get_info():
 
 @app.route("/api/playlist", methods=["POST"])
 def get_playlist_info():
-    data = request.json
-    url = data.get("url", "").strip()
+    url = _validate_url(_request_data().get("url"))
     if not url:
-        return jsonify({"error": "No URL provided"}), 400
+        return jsonify({"error": "A valid http(s) URL is required"}), 400
 
-    cmd = ["yt-dlp", "--flat-playlist", "-J", url]
+    cmd = ["yt-dlp", "--flat-playlist", "-J", "--", url]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         if result.returncode != 0:
@@ -381,7 +414,8 @@ def get_playlist_info():
 
         info = json.loads(result.stdout)
         entries = info.get("entries", [])
-        urls = [entry.get("url") for entry in entries if entry.get("url")]
+        # Some extractors give bare IDs instead of URLs; /api/info would reject them.
+        urls = [u for u in (_validate_url(e.get("url")) for e in entries) if u]
         return jsonify({"urls": urls})
     except subprocess.TimeoutExpired:
         return jsonify({"error": "Timed out fetching playlist info"}), 400
@@ -391,22 +425,28 @@ def get_playlist_info():
 
 @app.route("/api/download", methods=["POST"])
 def start_download():
-    data = request.json
-    url = data.get("url", "").strip()
+    data = _request_data()
+    url = _validate_url(data.get("url"))
     format_choice = data.get("format", "video")
-    format_id = data.get("format_id")
+    format_id = data.get("format_id") or None
     title = data.get("title", "")
+    if not isinstance(title, str):
+        title = ""
     live = bool(data.get("live"))
     from_start = bool(data.get("from_start"))
     height = data.get("height")
     if height is not None:
         try:
             height = int(height)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             height = None
 
     if not url:
-        return jsonify({"error": "No URL provided"}), 400
+        return jsonify({"error": "A valid http(s) URL is required"}), 400
+    if format_choice not in ("video", "audio"):
+        return jsonify({"error": "format must be 'video' or 'audio'"}), 400
+    if format_id is not None and not (isinstance(format_id, str) and FORMAT_ID_RE.fullmatch(format_id)):
+        return jsonify({"error": "Invalid format_id"}), 400
 
     job_id = uuid.uuid4().hex[:10]
     jobs[job_id] = {
