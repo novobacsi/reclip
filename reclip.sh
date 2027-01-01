@@ -2,6 +2,13 @@
 set -e
 cd "$(dirname "$0")"
 
+# Optional settings file (see .env.example)
+if [ -f .env ]; then
+    set -a
+    . ./.env
+    set +a
+fi
+
 # Check prerequisites
 missing=""
 

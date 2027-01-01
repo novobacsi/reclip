@@ -14,6 +14,7 @@ docker compose up --build         # containerized (gunicorn), persists downloads
 python3 app.py                    # run directly (assumes deps + yt-dlp + ffmpeg already present)
 ```
 
+- Settings come from environment variables; `.env.example` documents all of them. Docker Compose passes an optional `.env` (`env_file` with `required: false`, Compose ≥ 2.24) and `reclip.sh` sources it. Keep `.env.example`, the README table and this list in sync when adding a setting.
 - `PORT` (default 8899) and `HOST` (default 127.0.0.1) are read from the environment. `reclip.sh` and Docker bind appropriately; note the raw `app.py` default host is loopback-only.
 - `RECLIP_MAX_DOWNLOADS` (default 4) caps concurrent downloads **and** live recordings server-wide, across all users; extra downloads wait FIFO in the `queued` status, while a live recording takes a slot in `start_download` via `_try_acquire_slot` (only if one is free and nobody waits) or is refused with `503 Server busy`.
 - `RECLIP_TIMEOUT` (default 300) is the per-download time limit in seconds; `0` disables it. Live recordings never time out.

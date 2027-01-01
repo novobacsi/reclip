@@ -36,7 +36,7 @@ cd reclip
 
 Open **http://localhost:8899**.
 
-Or with Docker Compose (downloads and history are kept in named volumes):
+Or with Docker Compose 2.24 or newer (`docker compose version`; downloads and history are kept in named volumes):
 
 ```bash
 docker compose up --build -d
@@ -54,17 +54,17 @@ The container reports its health to Docker (`docker ps` shows `healthy` once it 
 
 ## Configuration
 
-Set these environment variables before starting ReClip:
+Copy `.env.example` to `.env` and uncomment what you want to change — Docker Compose and `reclip.sh` both read it. Or set these environment variables directly:
 
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `8899` | Port to listen on when running `app.py` / `reclip.sh`. The Docker image always listens on 8899; change the published port with `-p` or `ports:` instead. |
-| `HOST` | `127.0.0.1` | Address to bind when running `app.py` / `reclip.sh`. Set to `0.0.0.0` to reach ReClip from other devices on your network. Docker always binds `0.0.0.0`. |
+| `HOST` | `127.0.0.1` | Address to bind when running `app.py` / `reclip.sh`. Set to `0.0.0.0` to reach ReClip from other devices on your network — ReClip has no login, so only on a trusted network. Docker always binds `0.0.0.0`. |
 | `RECLIP_TIMEOUT` | `300` | Time limit per download, in seconds. `0` means no limit (a stuck download then holds its slot until restart). Live recordings have no limit. |
 | `RECLIP_MAX_LIVE_DURATION` | `28800` | Maximum length of a live recording, in seconds (default 8 hours). The recording is stopped and saved when it's reached. `0` means no limit. |
 | `RECLIP_MAX_DOWNLOADS` | `4` | Maximum concurrent downloads and live recordings across all users. Extra downloads wait in line; a live recording is refused ("Server busy") when all slots are in use. |
 | `RECLIP_RETENTION_HOURS` | `24` | How long finished files are kept on the server, in hours. `0` keeps them forever. History entries stay and show "file removed". |
-| `RECLIP_DATA_DIR` | `./data` | Where the download history database is kept. Docker Compose stores it in the `reclip-data` volume. |
+| `RECLIP_DATA_DIR` | `./data` | Where the download history database and stored cookies are kept. Docker Compose stores it in the `reclip-data` volume. |
 | `RECLIP_ALLOWED_HOSTS` | unset | Comma-separated host names ReClip may be reached by, e.g. `reclip.example.com,192.168.1.10`. Other `Host` headers get `400`, which protects against DNS rebinding (a malicious website using your browser to reach ReClip on your network). Ports are ignored; write IPv6 addresses as `[fd00::5]`. `localhost`, `127.0.0.1` and `[::1]` always work. Unset allows any host. Behind a reverse proxy, list the public name (see below). |
 | `RECLIP_NO_UPDATE` | unset | Set to `1` to skip the automatic yt-dlp update on startup. |
 

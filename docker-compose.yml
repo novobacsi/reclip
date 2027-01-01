@@ -3,8 +3,16 @@ services:
     build: .
     image: reclip:latest
     container_name: reclip
+    # Settings: copy .env.example to .env and edit it (optional).
+    # This env_file syntax needs Docker Compose 2.24 or newer.
+    env_file:
+      - path: .env
+        required: false
     ports:
       - "8899:8899"
+      # Behind a reverse proxy on the same machine, publish on loopback only
+      # so ReClip can't be reached around the proxy:
+      # - "127.0.0.1:8899:8899"
     volumes:
       - reclip-downloads:/app/downloads
       - reclip-data:/app/data

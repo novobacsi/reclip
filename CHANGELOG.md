@@ -6,7 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.7.0] - 2027-01-01
 ### Added
+- `.env.example` documenting every setting; Docker Compose (optional `env_file`) and `reclip.sh` read a `.env` file. The compose file shows how to publish on loopback only behind a reverse proxy.
 - Reverse proxy support, including serving ReClip under a sub-path such as `example.com/reclip/` (all frontend URLs are now relative); README has nginx, Caddy and Traefik examples and explains how to keep ReClip reachable only through the proxy.
 - Download history (SQLite, in `RECLIP_DATA_DIR`, default `./data`; Docker volume `reclip-data`): a History section lists past downloads with Save and Delete; `GET /api/history` and `DELETE /api/history/<id>`.
 - Finished downloads stay downloadable after a restart; downloads interrupted by a restart are marked as failed, and interrupted live recordings are finalized from what was recorded.
@@ -108,7 +111,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial fork of ReClip (upstream commit `1d161d1`).
 
-[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/novobacsi/reclip/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/novobacsi/reclip/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/novobacsi/reclip/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/novobacsi/reclip/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/novobacsi/reclip/compare/v1.5.0...v1.5.1
